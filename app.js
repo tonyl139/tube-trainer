@@ -122,6 +122,18 @@ $('#ogToggle').addEventListener('click', () => {
   toast(S.og ? 'Overground lines added' : 'Overground lines hidden');
   Learn.view = null; Quiz.reset(); MapTab.dirty = true; showTab(current);
 });
+// Progress bars: views re-render with innerHTML, so remember each bar's last value and grow from it.
+// Composite-only (scaleX). Going backwards (a new test) jumps instead of shrinking.
+const BARS = {};
+function pbar(key, f) {
+  f = Math.max(0, Math.min(1, f)); const from = BARS[key] ?? f; BARS[key] = f;
+  return `<div class="pbar"><i style="transform:scaleX(${f < from ? f : from})" data-p="${f}"></i></div>`;
+}
+new MutationObserver(() => {
+  const bars = document.querySelectorAll('.pbar > i[data-p]');
+  if (!bars.length) return;
+  requestAnimationFrame(() => bars.forEach(i => { getComputedStyle(i).transform; i.style.transform = `scaleX(${i.dataset.p})`; i.removeAttribute('data-p'); }));
+}).observe(document.body, { childList: true, subtree: true });
 let toastTimer;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
 function openSheet(html) { $('#sheet').innerHTML = '<div class="grab"></div>' + html; $('#sheet').classList.add('open'); $('#scrim').classList.add('open'); }
@@ -182,7 +194,7 @@ const Learn = {
         const core = lineCore(l), m = core.filter(mastered).length, pct = core.length ? Math.round(100 * m / core.length) : 0;
         return `<button class="row" data-line="${esc(l.name)}"><span class="swatch" style="background:${colour(l.name)}"></span>
           <span class="grow"><div class="name">${esc(l.name)}</div><div class="sub">${core.length} stations · ${pct}% mastered</div>
-          <div class="pbar"><i style="width:${pct}%"></i></div></span><span class="chev">›</span></button>`;
+          ${pbar('row:' + l.name, pct / 100)}</span><span class="chev">›</span></button>`;
       }).join('');
       el.innerHTML = `<p class="muted" style="margin:0 4px 12px">Pick a line. Study it, then type the stations back from memory. About 2 minutes each.</p><div class="list">${rows}</div>`;
       el.querySelectorAll('.row').forEach(r => r.addEventListener('click', () => { this.view = { line: r.dataset.line, mode: 'study' }; this.render(); el.scrollTop = 0; }));
@@ -258,7 +270,7 @@ const Learn = {
     el.innerHTML = `<button class="back" id="lback">‹ Stop</button>
       <div class="linehead"><span class="bar" style="background:${colour(l.name)}"></span><h2>${esc(l.name)}</h2></div>
       <div class="card" style="padding:12px 16px"><div class="muted small" style="margin-bottom:6px">${done ? 'Done' : `Station ${v.pos + 1} of ${v.queue.length}`}</div>
-      <div class="pbar"><i style="width:${Math.round(100 * v.pos / Math.max(1, v.queue.length))}%"></i></div></div>
+      ${pbar('test', v.pos / Math.max(1, v.queue.length))}</div>
       ${done ? `<div class="qcard"><div class="kicker">Score</div><div class="big-stat">${pct}%</div><div class="muted">${v.firstTry} of ${v.queue.length} right first time</div>
         <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="lflip">Test reversed</button><button class="btn" id="lagain">${l.branches > 1 ? 'Next branch' : 'Test again'}</button></div></div>` : ''}
       ${segs}<div style="height:120px"></div>`;
@@ -340,7 +352,7 @@ const Quiz = {
     if (!this.round) {
       const pool = Object.values(quizGroups()).map(m => m[0]), m = pool.filter(mastered).length, due = pool.filter(s => S.srs[s] && S.srs[s].due <= Date.now()).length;
       el.innerHTML = `<div class="qcard"><div class="kicker">Mastered</div><div class="big-stat">${m}<span class="muted" style="font-size:22px"> / ${pool.length}</span></div>
-        <div class="pbar" style="margin:10px 0 6px"><i style="width:${Math.round(100 * m / pool.length)}%"></i></div>
+        <div style="margin:10px 0 6px">${pbar('quiz', m / pool.length)}</div>
         <div class="muted">${due ? `${due} due for review` : 'Nothing due. New stations next.'}</div></div>
         <div class="card"><div style="font-weight:600;margin-bottom:4px">How it works</div><div class="muted">I name a station. You tap every line it's on, then type every neighbouring station on those lines. ${ROUND} stations a round, about 3 minutes.</div></div>
         <button class="btn" id="qstart">Start round</button>`;
@@ -364,7 +376,8 @@ const Quiz = {
       : q.gotLines.map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
         + q.wrongLines.map(l => `<span class="chip wrong"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
         + q.lines.filter(l => !q.gotLines.includes(l)).map(l => `<span class="chip missed"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('');
-    const nbrChips = q.gotNbrs.map(n => `<span class="chip">${esc(base(n))}</span>`).join('')
+    const fresh = q.fresh; q.fresh = null; // only the chip just earned pops in
+    const nbrChips = q.gotNbrs.map(n => `<span class="chip ${n === fresh ? 'new' : ''}">${esc(base(n))}</span>`).join('')
       + (q.revealed ? q.nbrs.filter(n => !q.gotNbrs.includes(n)).map(n => `<span class="chip missed">${esc(base(n))}</span>`).join('') : '');
     const st = NET.stations[q.s];
     let result = '';
@@ -417,7 +430,7 @@ const Quiz = {
       const left = q.nbrs.filter(n => !q.gotNbrs.includes(n));
       const m = enter ? matchStation(text, left) : autoAccept(text, left);
       if (m) {
-        q.gotNbrs.push(m); input.value = '';
+        q.gotNbrs.push(m); q.fresh = m; input.value = '';
         if (q.gotNbrs.length === q.nbrs.length) return this.finish();
         return this.render();
       }
