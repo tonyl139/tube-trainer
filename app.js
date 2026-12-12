@@ -7,7 +7,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 /* ---------- storage ---------- */
 const KEY = 'tubetrainer.v1';
-const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {}, rev: {}, branch: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {}, rev: {}, branch: {}, qm: null }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function markPractice() { const t = today(); if (!S.days.includes(t)) { S.days.push(t); S.days = S.days.slice(-400); save(); renderStreak(); } }
@@ -17,7 +17,7 @@ function streak() {
   for (;;) { const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; if (!set.has(k)) break; n++; d.setDate(d.getDate() - 1); }
   return n;
 }
-/* Spaced repetition (Leitner boxes 0-5). Box >= 3 counts as mastered. */
+/* Spaced repetition (Leitner boxes 0-5) decides what comes up next. Mastery is separate: see qkey below. */
 const GAP_DAYS = [0, 1, 2, 4, 8, 16];
 function review(station, ok) {
   const r = S.srs[station] || { box: 0, due: 0, seen: 0, right: 0 };
@@ -25,7 +25,6 @@ function review(station, ok) {
   r.due = Date.now() + (ok ? GAP_DAYS[r.box] * 864e5 : 5 * 60e3);
   S.srs[station] = r; save(); markPractice();
 }
-const mastered = st => (S.srs[st]?.box || 0) >= 3;
 
 /* ---------- network helpers (respect Overground toggle) ---------- */
 const SUFFIX = /\s\((Bakerloo|Circle, District, H&C|H&C and Circle|District and Piccadilly|Central|Weaver)\)$/;
@@ -57,7 +56,19 @@ function quizGroups() {
   for (const s of corePool()) (g[base(s)] ||= []).push(s);
   return g;
 }
+/* Mastered = the last quiz answer for this station was perfect (every line and every neighbour).
+   Keyed by name + the lines asked for, so turning Overground on asks again at stations it adds lines to,
+   and Overground-only stations count once they are in the quiz. A miss un-masters it. */
+let groupsMemo = null;
+function qkey(st) {
+  if (groupsMemo?.idx !== IDX) groupsMemo = { idx: IDX, g: quizGroups() };
+  const b = base(st), members = groupsMemo.g[b] || [st];
+  return b + '|' + [...new Set(members.flatMap(m => [...(IDX.lines[m] || [])]))].sort().join(',');
+}
+const mastered = st => !!S.qm[qkey(st)];
 const lineCore = l => [...new Set(l.segments.flat())].filter(s => NET.stations[s].core);
+// One-off: before mastery was tracked, a station's last answer was right if its box is above 0.
+if (!S.qm) { S.qm = {}; for (const [s, r] of Object.entries(S.srs)) if (r.box > 0 && !S.mapNamed[s] && NET.stations[s]) S.qm[qkey(s)] = 1; save(); }
 
 /* ---------- fuzzy matching ---------- */
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and')
@@ -384,7 +395,7 @@ const Quiz = {
     if (!q) {
       const good = r.results.filter(Boolean).length;
       el.innerHTML = `<div class="qprog">${prog}</div><div class="qcard">${good >= ROUND * 0.8 ? CHECK : ''}<div class="kicker">Round done</div><div class="big-stat">${good} / ${ROUND}</div>
-        <div class="muted">perfect answers${streak() ? ` · 🔥 ${streak()} day streak` : ''}</div>
+        <div class="muted">perfect answers${r.gained ? ` · +${r.gained} mastered` : ''}${streak() ? ` · 🔥 ${streak()} day streak` : ''}</div>
         <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="qhome">Done</button><button class="btn" id="qagain">Another round</button></div></div>`;
       $('#qhome').onclick = () => { this.round = null; this.render(); };
       $('#qagain').onclick = () => this.newRound();
@@ -475,6 +486,7 @@ const Quiz = {
     q.revealed = true;
     const ok = this.perfect(q);
     r.results.push(ok); q.members.forEach(m => review(m, ok));
+    const k = qkey(q.s); if (ok && !S.qm[k]) r.gained = (r.gained || 0) + 1; if (ok) S.qm[k] = 1; else delete S.qm[k]; save();
     this.render();
   },
 };
