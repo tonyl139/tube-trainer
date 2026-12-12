@@ -154,7 +154,13 @@ new MutationObserver(() => {
   requestAnimationFrame(() => bars.forEach(i => { getComputedStyle(i).transform; i.style.transform = `scaleX(${i.dataset.p})`; i.removeAttribute('data-p'); }));
 }).observe(document.body, { childList: true, subtree: true });
 let toastTimer;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), Math.min(4000, 1500 + 40 * msg.length)); }
+// toast(msg) informs; toast(msg, { label, run }) adds one action (Undo) and stays up 5 seconds.
+function toast(msg, action) {
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('has-action', !!action);
+  if (action) { const b = document.createElement('button'); b.textContent = action.label; b.onclick = () => { t.classList.remove('show'); action.run(); }; t.append(b); }
+  t.classList.add('show'); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 5000 : Math.min(4000, 1500 + 40 * msg.length));
+}
 function openSheet(html) { $('#sheet').innerHTML = '<div class="grab"></div><button class="close" aria-label="Close"><span>✕</span></button>' + html; $('#sheet .close').onclick = closeSheet; $('#sheet').classList.add('open'); $('#scrim').classList.add('open'); }
 function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); MapTab.select?.(null); }
 $('#scrim').addEventListener('click', closeSheet);
@@ -307,14 +313,18 @@ const Learn = {
     }).join('')}</div>`).join('');
     const done = v.pos >= v.queue.length;
     const pct = v.queue.length ? Math.round(100 * v.firstTry / v.queue.length) : 100;
-    el.innerHTML = `<button class="back" id="lback">‹ Stop</button>
+    el.innerHTML = `<button class="back" id="lback">‹ End test</button>
       <div class="linehead"><span class="bar" style="background:${colour(l.name)}"></span><h2>${esc(l.name)}</h2></div>
       <div class="card" style="padding:12px 16px"><div class="muted small" style="margin-bottom:6px">${done ? 'Done' : `Station ${v.pos + 1} of ${v.queue.length}`}</div>
       ${pbar('test', v.pos / Math.max(1, v.queue.length))}</div>
       ${done ? `<div class="qcard">${pct >= 80 ? CHECK : ''}<div class="kicker">Score</div><div class="big-stat">${pct}%</div><div class="muted">${v.firstTry} of ${v.queue.length} right first time</div>${pct > (S.lineBest[l.name] || 0) && S.lineBest[l.name] != null ? '<div class="newbest">New best</div>' : ''}
         <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="lflip">Test reversed</button><button class="btn" id="lagain">${l.branches > 1 ? 'Next branch' : 'Test again'}</button></div></div>` : ''}
       ${segs}<div style="height:120px"></div>`;
-    $('#lback').onclick = () => { this.view = { line: l.name, mode: 'study' }; this.closeBar(); this.render(); };
+    $('#lback').onclick = () => {
+      const prev = this.view, started = prev.pos > 0 && prev.pos < prev.queue.length;
+      this.view = { line: l.name, mode: 'study' }; this.closeBar(); this.render();
+      if (started) toast('Test stopped', { label: 'Undo', run: () => { this.view = prev; this.render(); } });
+    };
     if (done) {
       this.closeBar();
       S.lineBest[l.name] = Math.max(S.lineBest[l.name] || 0, pct); save();
@@ -432,7 +442,10 @@ const Quiz = {
         ${result}</div>
       ${q.revealed ? `<button class="btn" id="qnext">${r.results.length >= ROUND ? 'See score' : 'Next station'}</button>` : ''}
       <div style="height:130px"></div>`;
-    $('#qend').onclick = () => { this.round = null; this.render(); };
+    $('#qend').onclick = () => {
+      const prev = this.round; this.round = null; this.render();
+      toast('Round ended', { label: 'Undo', run: () => { this.round = prev; this.render(); } });
+    };
     if (q.phase === 'lines' && !q.revealed) {
       this.closeBar();
       el.querySelectorAll('.chip.pick').forEach(b => b.onclick = () => {
