@@ -185,13 +185,14 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
 .seg-ctl button:active { transform: scale(.97); }
 
 /* Quiz line picker */
-.chip.pick { background: transparent; border: 1.5px solid var(--sep); color: var(--text); animation: none; min-height: 40px;
+.chip.pick { background: transparent; border: 1.5px solid var(--sep); color: var(--text); animation: none; min-height: 38px; font-size: 14px; padding: 6px 11px;
   transition: transform 100ms var(--ease-out), background 120ms, border-color 120ms; }
 .chip.pick:active { transform: scale(.95); }
 .chip.pick.on { background: var(--lc); border-color: var(--lc); color: var(--fg); }
 .chip.pick.on i { background: var(--fg) !important; }
 .chip.wrong { background: transparent; border: 1.5px solid var(--bad); color: var(--bad); text-decoration: line-through; animation: none; }
-.sticky-actions { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); padding: 8px 0; background: var(--bg); }
+.sticky-actions { position: sticky; bottom: calc(66px + env(safe-area-inset-bottom, 0px)); margin: 0 -16px; padding: 10px 16px;
+  background: var(--bar); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%); border-top: .5px solid var(--sep); }
 
 /* Learn: branch picker */
 .branchbar { display: flex; gap: 8px; align-items: center; margin: 0 -16px 12px 0; }
