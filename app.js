@@ -7,7 +7,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 /* ---------- storage ---------- */
 const KEY = 'tubetrainer.v1';
-const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {}, rev: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function markPractice() { const t = today(); if (!S.days.includes(t)) { S.days.push(t); S.days = S.days.slice(-400); save(); renderStreak(); } }
@@ -43,6 +43,8 @@ function index() {
 }
 let IDX = index();
 const lineOf = name => NET.lines.find(l => l.name === name);
+// Dark text on light line colours (Circle, H&C, W&C...) for contrast.
+const fg = hex => { const n = parseInt(hex.slice(1), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255; return (0.299 * r + 0.587 * g + 0.114 * b) > 160 ? '#000' : '#fff'; };
 const DARK = window.matchMedia('(prefers-color-scheme: dark)');
 // Northern is black; swap to light grey in dark mode so it stays visible.
 const colour = name => (name === 'Northern' && DARK.matches) ? '#d1d1d6' : (lineOf(name)?.colour || '#888');
@@ -155,9 +157,18 @@ const Learn = {
       el.querySelectorAll('.row').forEach(r => r.addEventListener('click', () => { this.view = { line: r.dataset.line, mode: 'study' }; this.render(); el.scrollTop = 0; }));
       return;
     }
-    const l = lineOf(this.view.line);
+    const l = this.directed(lineOf(this.view.line));
     if (this.view.mode === 'study') return this.study(el, l);
     return this.test(el, l);
+  },
+  // Lines can be learnt either way round; reversing flips every stretch and their order.
+  directed(l) { return S.rev[l.name] ? { ...l, segments: l.segments.slice().reverse().map(seg => seg.slice().reverse()) } : l; },
+  dirControl(name) {
+    const segs = lineOf(name).segments, last = segs[segs.length - 1], a = base(segs[0][0]), b = base(last[last.length - 1]), r = !!S.rev[name];
+    return `<div class="seg-ctl" role="group" aria-label="Direction"><button data-rev="0" aria-pressed="${!r}">${esc(a)} → ${esc(b)}</button><button data-rev="1" aria-pressed="${r}">${esc(b)} → ${esc(a)}</button></div>`;
+  },
+  bindDir(name, after) {
+    document.querySelectorAll('.seg-ctl button').forEach(btn => btn.onclick = () => { S.rev[name] = btn.dataset.rev === '1'; save(); after(); });
   },
   segTitle(seg) { return `${base(seg[0])} → ${base(seg[seg.length - 1])}`; },
   study(el, l) {
@@ -168,8 +179,10 @@ const Learn = {
     const best = S.lineBest[l.name];
     el.innerHTML = `<button class="back" id="lback">‹ Lines</button>
       <div class="linehead"><span class="bar" style="background:${colour(l.name)}"></span><h2>${esc(l.name)}</h2></div>
+      ${this.dirControl(l.name)}
       <p class="muted" style="margin:0 0 12px">Faded stations are outside zone 2. They're here because they're neighbours.${best != null ? ` Best test score: ${best}%.` : ''}</p>
       ${segs}<button class="btn" id="ltest">Test me</button>`;
+    this.bindDir(l.name, () => this.render());
     $('#lback').onclick = () => { this.view = null; this.render(); };
     $('#ltest').onclick = () => { this.startTest(l); };
   },
@@ -202,13 +215,13 @@ const Learn = {
       <div class="card" style="padding:12px 16px"><div class="muted small" style="margin-bottom:6px">${done ? 'Done' : `Station ${v.pos + 1} of ${v.queue.length}`}</div>
       <div class="pbar"><i style="width:${Math.round(100 * v.pos / Math.max(1, v.queue.length))}%"></i></div></div>
       ${done ? `<div class="qcard"><div class="kicker">Score</div><div class="big-stat">${pct}%</div><div class="muted">${v.firstTry} of ${v.queue.length} right first time</div>
-        <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="lstudy">Study again</button><button class="btn" id="lagain">Test again</button></div></div>` : ''}
+        <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="lflip">Test other way</button><button class="btn" id="lagain">Test again</button></div></div>` : ''}
       ${segs}<div style="height:120px"></div>`;
     $('#lback').onclick = () => { this.view = { line: l.name, mode: 'study' }; this.closeBar(); this.render(); };
     if (done) {
       this.closeBar();
       S.lineBest[l.name] = Math.max(S.lineBest[l.name] || 0, pct); save();
-      $('#lstudy').onclick = () => { this.view = { line: l.name, mode: 'study' }; this.render(); };
+      $('#lflip').onclick = () => { S.rev[l.name] = !S.rev[l.name]; save(); this.startTest(this.directed(lineOf(l.name))); };
       $('#lagain').onclick = () => this.startTest(l);
       return;
     }
@@ -268,7 +281,7 @@ const Quiz = {
     const r = this.round;
     if (r.results.length >= ROUND) { r.q = null; return this.render(); }
     const s = this.pick(r.used); r.used.add(s);
-    r.q = { s, lines: [...IDX.lines[s]], nbrs: [...IDX.nbr[s]], gotLines: [], gotNbrs: [], phase: 'lines', revealed: false };
+    r.q = { s, lines: [...IDX.lines[s]], nbrs: [...IDX.nbr[s]], gotLines: [], wrongLines: [], picked: [], gotNbrs: [], phase: 'lines', revealed: false };
     this.render();
   },
   render() {
@@ -278,7 +291,7 @@ const Quiz = {
       el.innerHTML = `<div class="qcard"><div class="kicker">Mastered</div><div class="big-stat">${m}<span class="muted" style="font-size:22px"> / ${pool.length}</span></div>
         <div class="pbar" style="margin:10px 0 6px"><i style="width:${Math.round(100 * m / pool.length)}%"></i></div>
         <div class="muted">${due ? `${due} due for review` : 'Nothing due. New stations next.'}</div></div>
-        <div class="card"><div style="font-weight:600;margin-bottom:4px">How it works</div><div class="muted">I name a station. You type every line it's on, then every neighbouring station on those lines. ${ROUND} stations a round, about 3 minutes.</div></div>
+        <div class="card"><div style="font-weight:600;margin-bottom:4px">How it works</div><div class="muted">I name a station. You tap every line it's on, then type every neighbouring station on those lines. ${ROUND} stations a round, about 3 minutes.</div></div>
         <button class="btn" id="qstart">Start round</button>`;
       $('#qstart').onclick = () => this.newRound();
       return this.closeBar();
@@ -294,23 +307,37 @@ const Quiz = {
       $('#qagain').onclick = () => this.newRound();
       return this.closeBar();
     }
-    const lineChips = q.gotLines.map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
-      + (q.revealed ? q.lines.filter(l => !q.gotLines.includes(l)).map(l => `<span class="chip missed"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('') : '');
+    // Lines: tap to pick (no typing). After "Check": right ones solid, wrong ones struck out, missed ones dashed.
+    const lineChips = q.phase === 'lines' && !q.revealed
+      ? visibleLines().map(l => `<button class="chip pick ${q.picked.includes(l.name) ? 'on' : ''}" data-l="${esc(l.name)}" style="--lc:${colour(l.name)};--fg:${fg(colour(l.name))}" aria-pressed="${q.picked.includes(l.name)}"><i style="background:${colour(l.name)}"></i>${esc(l.name)}</button>`).join('')
+      : q.gotLines.map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
+        + q.wrongLines.map(l => `<span class="chip wrong"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
+        + q.lines.filter(l => !q.gotLines.includes(l)).map(l => `<span class="chip missed"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('');
     const nbrChips = q.gotNbrs.map(n => `<span class="chip">${esc(n)}</span>`).join('')
       + (q.revealed ? q.nbrs.filter(n => !q.gotNbrs.includes(n)).map(n => `<span class="chip missed">${esc(n)}</span>`).join('') : '');
     const st = NET.stations[q.s];
     let result = '';
     if (q.revealed) {
-      const perfect = q.gotLines.length === q.lines.length && q.gotNbrs.length === q.nbrs.length;
-      result = `<div class="result ${perfect ? 'good' : 'bad'}">${perfect ? 'Perfect' : `${q.gotLines.length + q.gotNbrs.length} of ${q.lines.length + q.nbrs.length}. Missed ones are dashed.`}</div>`;
+      const perfect = this.perfect(q);
+      result = `<div class="result ${perfect ? 'good' : 'bad'}">${perfect ? 'Perfect' : `${q.gotLines.length + q.gotNbrs.length} of ${q.lines.length + q.nbrs.length}${q.wrongLines.length ? `, ${q.wrongLines.length} wrong line${q.wrongLines.length > 1 ? 's' : ''}` : ''}. Missed ones are dashed.`}</div>`;
     }
     el.innerHTML = `<div class="qprog">${prog}</div>
       <div class="qcard"><div class="kicker">Zone ${esc(st.zone)}</div><div class="station">${esc(q.s)}</div>
-        <div class="group ${q.phase === 'lines' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>Lines</span><span>${q.gotLines.length} / ${q.lines.length}</span></div><div class="chips">${lineChips || '<span class="chip ph">?</span>'}</div></div>
+        <div class="group ${q.phase === 'lines' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>${q.phase === 'lines' && !q.revealed ? 'Tap every line it is on' : 'Lines'}</span><span>${q.phase === 'lines' && !q.revealed ? `${q.picked.length} picked` : `${q.gotLines.length} / ${q.lines.length}`}</span></div><div class="chips">${lineChips || '<span class="chip ph">?</span>'}</div></div>
         <div class="group ${q.phase === 'nbrs' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>Neighbours</span><span>${q.gotNbrs.length} / ${q.nbrs.length}</span></div><div class="chips">${nbrChips || '<span class="chip ph">?</span>'}</div></div>
         ${result}</div>
       ${q.revealed ? `<button class="btn" id="qnext">${r.results.length >= ROUND ? 'See score' : 'Next station'}</button>` : ''}
+      ${q.phase === 'lines' && !q.revealed ? `<div class="btnrow sticky-actions"><button class="btn ghost" id="qgive2">Give up</button><button class="btn" id="qcheck" ${q.picked.length ? '' : 'disabled'}>Check lines</button></div>` : ''}
       <div style="height:130px"></div>`;
+    if (q.phase === 'lines' && !q.revealed) {
+      this.closeBar();
+      el.querySelectorAll('.chip.pick').forEach(b => b.onclick = () => {
+        const n = b.dataset.l; q.picked = q.picked.includes(n) ? q.picked.filter(x => x !== n) : [...q.picked, n]; this.render();
+      });
+      $('#qcheck').onclick = () => this.checkLines();
+      $('#qgive2').onclick = () => { this.checkLines(); this.finish(); };
+      return;
+    }
     if (q.revealed) { this.closeBar(); $('#qnext').onclick = () => this.next(); $('#qnext').focus(); return; }
     this.openBar();
   },
@@ -328,28 +355,14 @@ const Quiz = {
       $('#qskip').addEventListener('pointerdown', e => { e.preventDefault(); this.skipPhase(); });
       $('#qgive').addEventListener('pointerdown', e => { e.preventDefault(); this.finish(); });
     }
-    $('#qin').placeholder = q.phase === 'lines' ? 'Type a line, e.g. Central' : 'Type a neighbouring station';
-    $('#qskip').textContent = q.phase === 'lines' ? 'Next: neighbours' : 'Done';
+    $('#qin').placeholder = 'Type a neighbouring station';
+    $('#qskip').textContent = 'Done';
     if (document.activeElement?.id !== 'qin') $('#qin').focus({ preventScroll: true });
   },
   closeBar() { $('#quizBar')?.remove(); document.body.classList.remove('kbd-open'); },
   submit(text, enter) {
     const q = this.round.q, input = $('#qin');
-    if (q.phase === 'lines') {
-      if (enter && /^overground$/i.test(text.trim())) { toast('Which Overground line? e.g. Mildmay, Windrush'); input.select(); return; }
-      const m = matchLine(text, q.lines.filter(l => !q.gotLines.includes(l)));
-      if (m && (enter || norm(text).length >= Math.min(4, norm(m).length))) {
-        if (!enter && norm(text).length < norm(m).length - 2 && !LINE_ALIAS[norm(text)]) return; // wait for more typing
-        q.gotLines.push(m); input.value = '';
-        if (q.gotLines.length === q.lines.length) q.phase = 'nbrs';
-        return this.render();
-      }
-      if (enter && text.trim()) {
-        const any = matchLine(text, NET.lines.map(l => l.name));
-        toast(any ? (q.gotLines.includes(any) ? 'Already got that one' : `Not on the ${any} line`) : 'Unknown line');
-        shake($('#quizBar')); input.select();
-      }
-    } else {
+    {
       const left = q.nbrs.filter(n => !q.gotNbrs.includes(n));
       const m = matchStation(text, left);
       if (m && (enter || norm(text).length >= norm(base(m)).length - 1)) {
@@ -364,11 +377,18 @@ const Quiz = {
       }
     }
   },
-  skipPhase() { const q = this.round.q; if (q.phase === 'lines') { q.phase = 'nbrs'; this.render(); } else this.finish(); },
+  skipPhase() { this.finish(); },
+  checkLines() {
+    const q = this.round.q;
+    q.gotLines = q.lines.filter(l => q.picked.includes(l));
+    q.wrongLines = q.picked.filter(l => !q.lines.includes(l));
+    q.phase = 'nbrs'; this.render();
+  },
+  perfect: q => q.gotLines.length === q.lines.length && !q.wrongLines.length && q.gotNbrs.length === q.nbrs.length,
   finish() {
     const r = this.round, q = r.q; if (q.revealed) return;
     q.revealed = true;
-    const ok = q.gotLines.length === q.lines.length && q.gotNbrs.length === q.nbrs.length;
+    const ok = this.perfect(q);
     r.results.push(ok); review(q.s, ok);
     this.render();
   },
@@ -378,17 +398,10 @@ const Quiz = {
 const MapTab = {
   dirty: true, vb: null, sel: null, peek: false,
   layout() {
-    // Geographic positions, magnified towards the centre so zone 1 has room (fisheye).
-    const lat0 = 51.512, lon0 = -0.115, k = Math.cos(lat0 * Math.PI / 180);
-    const raw = {}; let R = 0;
-    for (const [n, s] of Object.entries(NET.stations)) { const x = (s.lon - lon0) * k, y = -(s.lat - lat0); raw[n] = [x, y]; R = Math.max(R, Math.hypot(x, y)); }
-    const P = {};
-    for (const [n, [x, y]] of Object.entries(raw)) { const d = Math.hypot(x, y) || 1e-9, f = Math.pow(d / R, 0.55) * R / d; P[n] = [x * f, y * f]; }
-    const xs = Object.values(P).map(p => p[0]), ys = Object.values(P).map(p => p[1]);
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-    const sc = 1000 / Math.max(maxX - minX, maxY - minY);
-    for (const n in P) P[n] = [(P[n][0] - minX) * sc + 40, (P[n][1] - minY) * sc + 40];
-    this.P = P; this.W = (maxX - minX) * sc + 80; this.H = (maxY - minY) * sc + 80;
+    // Positions come from tools/layout.py (our own tube-style schematic).
+    const P = {}; let maxX = 0, maxY = 0;
+    for (const [n, st] of Object.entries(NET.stations)) { P[n] = [st.x + 40, st.y + 40]; maxX = Math.max(maxX, st.x); maxY = Math.max(maxY, st.y); }
+    this.P = P; this.W = maxX + 80; this.H = maxY + 80;
   },
   build() {
     if (!this.P) this.layout();
@@ -410,7 +423,7 @@ const MapTab = {
       const [x, y] = P[n], st = NET.stations[n], named = S.mapNamed[n];
       const inter = IDX.lines[n].size > 1, r = inter ? 4.2 : 3;
       dotsSvg += `<g class="st" data-s="${esc(n)}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="transparent"/><circle class="ring ${!st.core ? 'out' : named ? 'named' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/></g>`;
-      if (!st.core || named || this.peek) labels += `<text class="lbl ${!named && st.core ? 'peek' : ''}" x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}">${esc(base(n))}</text>`;
+      if (!st.core || named || this.peek) labels += `<text class="lbl ${!named && st.core ? 'peek' : ''}" x="${(x + (st.lx ?? 6)).toFixed(1)}" y="${(y + (st.ly ?? 3)).toFixed(1)}">${esc(base(n))}</text>`;
     }
     return `<g>${paths}</g><g>${dotsSvg}</g><g>${labels}</g>`;
   },
@@ -418,7 +431,7 @@ const MapTab = {
     const el = $('#tab-map');
     const pool = Object.keys(IDX.lines).filter(s => NET.stations[s].core), named = pool.filter(s => S.mapNamed[s]).length;
     if (!el.firstChild || this.dirty) {
-      if (!this.vb) { this.layout(); const cx = this.W / 2, cy = this.H / 2; this.vb = { x: cx - 220, y: cy - 300, w: 440, h: 600 }; }
+      if (!this.vb) { this.layout(); const [cx, cy] = this.P['Oxford Circus'] || [this.W / 2, this.H / 2]; this.vb = { x: cx - 150, y: cy - 200, w: 300, h: 400 }; }
       el.innerHTML = `<div class="mapwrap"><svg id="msvg" xmlns="http://www.w3.org/2000/svg">${this.build()}</svg></div>
         <div class="maphud"><span class="pill" id="mcount"></span><span class="hud-grow"></span><button class="pill btnp" id="mpeek"></button><button class="pill btnp" id="mreset">Reset</button></div>`;
       this.dirty = false; this.bind();
