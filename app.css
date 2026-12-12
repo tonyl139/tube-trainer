@@ -176,3 +176,19 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
 @media (prefers-reduced-transparency: reduce) {
   .tabbar, .answerbar, .pill { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+/* Segmented control (direction) */
+.seg-ctl { display: flex; background: var(--card2); border-radius: 10px; padding: 2px; margin: 0 0 12px; }
+.seg-ctl button { flex: 1; min-height: 36px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text2); padding: 0 6px; line-height: 1.2;
+  transition: background 150ms var(--ease-out), transform 100ms var(--ease-out); }
+.seg-ctl button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.seg-ctl button:active { transform: scale(.97); }
+
+/* Quiz line picker */
+.chip.pick { background: transparent; border: 1.5px solid var(--sep); color: var(--text); animation: none; min-height: 40px;
+  transition: transform 100ms var(--ease-out), background 120ms, border-color 120ms; }
+.chip.pick:active { transform: scale(.95); }
+.chip.pick.on { background: var(--lc); border-color: var(--lc); color: var(--fg); }
+.chip.pick.on i { background: var(--fg) !important; }
+.chip.wrong { background: transparent; border: 1.5px solid var(--bad); color: var(--bad); text-decoration: line-through; animation: none; }
+.sticky-actions { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); padding: 8px 0; background: var(--bg); }
