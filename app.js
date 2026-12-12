@@ -64,23 +64,21 @@ function lev(a, b) {
   return d[a.length][b.length];
 }
 const tol = n => n.length <= 4 ? 0 : n.length <= 8 ? 1 : 2;
-const ST_ALIAS = { kingscross: "King's Cross St Pancras", stpancras: "King's Cross St Pancras", kingscrossstpancras: "King's Cross St Pancras",
-  elephant: 'Elephant & Castle', olympia: 'Kensington (Olympia)', kensingtonolympia: 'Kensington (Olympia)', tcr: 'Tottenham Court Road',
-  shepherdsbushcentral: "Shepherd's Bush", highburyislington: 'Highbury & Islington', hampsteadheath: 'Hampstead Heath' };
-/* Return the candidate whose name matches the typed text, or null. */
+// Only full spellings count. Ignored: capitals, punctuation, "&"/"and", "St"/"Street"/"Saint", "Rd"/"Road".
+// A same-name station with a suffix, e.g. "Hammersmith (District and Piccadilly)", also accepts plain "Hammersmith".
+const ST_ALIAS = { highburyislington: 'Highbury & Islington', elephantcastle: 'Elephant & Castle' };
+/* Return the candidate whose full name matches the typed text exactly (after normalising), or null. */
 function matchStation(text, candidates) {
   const t = norm(text); if (!t) return null;
-  const aliased = ST_ALIAS[t];
-  let best = null, bestD = 99;
-  for (const c of candidates) {
-    if (aliased && c === aliased) return c;
-    for (const form of [norm(c), norm(base(c))]) {
-      if (form === t) return c;
-      const d = lev(t, form);
-      if (d <= tol(form) && d < bestD) { best = c; bestD = d; }
-    }
-  }
-  return best;
+  for (const c of candidates) if (norm(c) === t || norm(base(c)) === t || ST_ALIAS[t] === c) return c;
+  return null;
+}
+/* While typing, accept only a complete name that isn't the start of another possible answer
+   (so "Stratford" waits in case you're typing "Stratford High Street"). */
+function autoAccept(text, candidates) {
+  const m = matchStation(text, candidates), t = norm(text); if (!m) return null;
+  const longer = candidates.some(c => c !== m && [norm(c), norm(base(c))].some(f => f.length > t.length && f.startsWith(t)));
+  return longer ? null : m;
 }
 const LINE_ALIAS = { met: 'Metropolitan', picc: 'Piccadilly', handc: 'Hammersmith & City', hc: 'Hammersmith & City', hammersmith: 'Hammersmith & City',
   hammersmithcity: 'Hammersmith & City', wandc: 'Waterloo & City', wc: 'Waterloo & City', waterloocity: 'Waterloo & City', waterloo: 'Waterloo & City',
@@ -240,7 +238,7 @@ const Learn = {
       document.body.appendChild(bar);
       const input = $('#lin');
       input.addEventListener('keydown', e => { if (e.key === 'Enter') this.submit(input.value); });
-      input.addEventListener('input', () => { if (matchStation(input.value, [this.view.queue[this.view.pos].s]) && norm(input.value).length >= norm(base(this.view.queue[this.view.pos].s)).length - 1) this.submit(input.value); });
+      input.addEventListener('input', () => { if (autoAccept(input.value, [this.view.queue[this.view.pos].s])) this.submit(input.value); });
       $('#lhint').addEventListener('pointerdown', e => { e.preventDefault(); const v = this.view; v.hint = Math.min((v.hint || 0) + 2, v.queue[v.pos].s.length); v.used = true; this.render(); });
       $('#lreveal').addEventListener('pointerdown', e => { e.preventDefault(); this.advance(false); });
     }
@@ -366,15 +364,15 @@ const Quiz = {
     const q = this.round.q, input = $('#qin');
     {
       const left = q.nbrs.filter(n => !q.gotNbrs.includes(n));
-      const m = matchStation(text, left);
-      if (m && (enter || norm(text).length >= norm(base(m)).length - 1)) {
+      const m = enter ? matchStation(text, left) : autoAccept(text, left);
+      if (m) {
         q.gotNbrs.push(m); input.value = '';
         if (q.gotNbrs.length === q.nbrs.length) return this.finish();
         return this.render();
       }
       if (enter && text.trim()) {
         const any = matchStation(text, Object.keys(NET.stations));
-        toast(any ? (q.gotNbrs.includes(any) ? 'Already got that one' : `${base(any)} isn't a neighbour`) : 'Not a station I know');
+        toast(any ? (q.gotNbrs.includes(any) ? 'Already got that one' : `${base(any)} isn't a neighbour`) : 'Not a station name. Check the spelling');
         shake($('#quizBar')); input.select();
       }
     }
@@ -513,5 +511,5 @@ const MapTab = {
 /* ---------- boot ---------- */
 renderOg(); renderStreak(); showTab('learn');
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
-window.__tt = { S, IDX: () => IDX, matchStation, matchLine, Quiz, Learn, MapTab };
+window.__tt = { S, IDX: () => IDX, matchStation, autoAccept, matchLine, Quiz, Learn, MapTab };
 })();
