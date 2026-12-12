@@ -189,7 +189,7 @@ const Learn = {
     const seg = l.segments[0];
     const stops = seg.map(s => {
       const st = NET.stations[s];
-      return `<div class="stop ${st.core ? '' : 'out'}" style="--lc:${colour(l.name)}"><span class="sname">${esc(s)}</span><span class="dots">${dots(s)}</span><span class="zone">Z${esc(st.zone)}</span></div>`;
+      return `<div class="stop ${st.core ? '' : 'out'}" style="--lc:${colour(l.name)}"><span class="sname">${esc(base(s))}</span><span class="dots">${dots(s)}</span><span class="zone">Z${esc(st.zone)}</span></div>`;
     }).join('');
     const best = S.lineBest[l.name];
     el.innerHTML = `<button class="back" id="lback">‹ Lines</button>
@@ -223,8 +223,8 @@ const Learn = {
       const key = si + ':' + i, stt = v.state[s];
       const isCur = cur && cur.si === si && cur.i === i;
       let cls = 'blank', label = '• • •';
-      if (isGiven(si, i) || stt) { cls = stt === 'miss' ? 'miss' : stt === 'ok' ? 'ok' : ''; label = esc(s); }
-      if (isCur) { cls = 'current'; label = v.hint ? esc(s.slice(0, v.hint)) + '…' : 'Next station?'; }
+      if (isGiven(si, i) || stt) { cls = stt === 'miss' ? 'miss' : stt === 'ok' ? 'ok' : ''; label = esc(base(s)); }
+      if (isCur) { cls = 'current'; label = v.hint ? esc(base(s).slice(0, v.hint)) + '…' : 'Next station?'; }
       return `<div class="stop ${cls} ${NET.stations[s].core ? '' : 'out'}" id="st-${key.replace(':', '-')}" style="--lc:${colour(l.name)}"><span class="sname">${label}</span></div>`;
     }).join('')}</div>`).join('');
     const done = v.pos >= v.queue.length;
@@ -338,8 +338,8 @@ const Quiz = {
       : q.gotLines.map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
         + q.wrongLines.map(l => `<span class="chip wrong"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
         + q.lines.filter(l => !q.gotLines.includes(l)).map(l => `<span class="chip missed"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('');
-    const nbrChips = q.gotNbrs.map(n => `<span class="chip">${esc(n)}</span>`).join('')
-      + (q.revealed ? q.nbrs.filter(n => !q.gotNbrs.includes(n)).map(n => `<span class="chip missed">${esc(n)}</span>`).join('') : '');
+    const nbrChips = q.gotNbrs.map(n => `<span class="chip">${esc(base(n))}</span>`).join('')
+      + (q.revealed ? q.nbrs.filter(n => !q.gotNbrs.includes(n)).map(n => `<span class="chip missed">${esc(base(n))}</span>`).join('') : '');
     const st = NET.stations[q.s];
     let result = '';
     if (q.revealed) {
@@ -515,7 +515,7 @@ const MapTab = {
   ask(n) {
     const st = NET.stations[n];
     if (!st.core) { toast(`${base(n)} is outside zone 2`); return; }
-    if (S.mapNamed[n]) { toast(`${n} · ${[...IDX.lines[n]].join(', ')}`); return; }
+    if (S.mapNamed[n]) { toast(`${base(n)} · ${[...IDX.lines[n]].join(', ')}`); return; }
     this.select(n);
     const chips = [...IDX.lines[n]].map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('');
     openSheet(`<h3>Which station is this?</h3><div class="muted small">Zone ${esc(st.zone)} · lines:</div><div class="chips" style="margin-top:6px">${chips}</div>
@@ -523,12 +523,12 @@ const MapTab = {
       <div class="btnrow"><button class="btn ghost" id="mshow">Show me</button><button class="btn" id="mok">Check</button></div>`);
     const input = $('#min'); setTimeout(() => input.focus({ preventScroll: true }), 50);
     const check = () => {
-      if (matchStation(input.value, [n])) { S.mapNamed[n] = 1; save(); review(n, true); closeSheet(); this.dirty = true; this.render(); toast(`✓ ${n}`); }
+      if (matchStation(input.value, [n])) { S.mapNamed[n] = 1; save(); review(n, true); closeSheet(); this.dirty = true; this.render(); toast(`✓ ${base(n)}`); }
       else { shake($('#sheet')); input.select(); }
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
     $('#mok').onclick = check;
-    $('#mshow').onclick = () => { review(n, false); toast(n); input.value = n; input.focus(); };
+    $('#mshow').onclick = () => { review(n, false); toast(base(n)); input.value = base(n); input.focus(); };
   },
 };
 
