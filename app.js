@@ -115,7 +115,13 @@ function showTab(name) {
   if (name === 'quiz') Quiz.render();
 }
 document.querySelectorAll('.tabbtn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
-function renderStreak() { const n = streak(); $('#streak').textContent = n ? `🔥 ${n}` : ''; }
+const CHECK = '<svg class="done-check" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="28"/><path d="M17 29l7 7 15-15"/></svg>';
+let shownStreak = null;
+function renderStreak() {
+  const n = streak(), el = $('#streak'); el.textContent = n ? `🔥 ${n}` : '';
+  if (shownStreak !== null && n > shownStreak) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+  shownStreak = n;
+}
 function renderOg() { $('#ogToggle').setAttribute('aria-pressed', String(S.og)); $('#ogToggle').textContent = S.og ? 'Overground on' : 'Overground off'; }
 $('#ogToggle').addEventListener('click', () => {
   S.og = !S.og; save(); IDX = index(); renderOg();
@@ -135,8 +141,8 @@ new MutationObserver(() => {
   requestAnimationFrame(() => bars.forEach(i => { getComputedStyle(i).transform; i.style.transform = `scaleX(${i.dataset.p})`; i.removeAttribute('data-p'); }));
 }).observe(document.body, { childList: true, subtree: true });
 let toastTimer;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
-function openSheet(html) { $('#sheet').innerHTML = '<div class="grab"></div>' + html; $('#sheet').classList.add('open'); $('#scrim').classList.add('open'); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), Math.min(4000, 1500 + 40 * msg.length)); }
+function openSheet(html) { $('#sheet').innerHTML = '<div class="grab"></div><button class="close" aria-label="Close"><span>✕</span></button>' + html; $('#sheet .close').onclick = closeSheet; $('#sheet').classList.add('open'); $('#scrim').classList.add('open'); }
 function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); MapTab.select?.(null); }
 $('#scrim').addEventListener('click', closeSheet);
 (() => {
@@ -155,7 +161,7 @@ $('#scrim').addEventListener('click', closeSheet);
     const dy = e.clientY - y0, [ya, ta] = hist[0], [yb, tb] = hist[hist.length - 1];
     const v = (yb - ya) / Math.max(1, tb - ta); y0 = null;
     sh.style.transition = ''; sh.style.transform = '';
-    if (dy + project(v) > sh.offsetHeight * 0.4) closeSheet(); // a flick or a long drag closes it
+    if (dy > sh.offsetHeight * 0.25 || v > 0.4) closeSheet(); // a long drag or a quick flick closes it
   };
   sh.addEventListener('pointerup', end); sh.addEventListener('pointercancel', end);
 })();
@@ -271,7 +277,7 @@ const Learn = {
       <div class="linehead"><span class="bar" style="background:${colour(l.name)}"></span><h2>${esc(l.name)}</h2></div>
       <div class="card" style="padding:12px 16px"><div class="muted small" style="margin-bottom:6px">${done ? 'Done' : `Station ${v.pos + 1} of ${v.queue.length}`}</div>
       ${pbar('test', v.pos / Math.max(1, v.queue.length))}</div>
-      ${done ? `<div class="qcard"><div class="kicker">Score</div><div class="big-stat">${pct}%</div><div class="muted">${v.firstTry} of ${v.queue.length} right first time</div>
+      ${done ? `<div class="qcard">${pct >= 80 ? CHECK : ''}<div class="kicker">Score</div><div class="big-stat">${pct}%</div><div class="muted">${v.firstTry} of ${v.queue.length} right first time</div>${pct > (S.lineBest[l.name] || 0) && S.lineBest[l.name] != null ? '<div class="newbest">New best</div>' : ''}
         <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="lflip">Test reversed</button><button class="btn" id="lagain">${l.branches > 1 ? 'Next branch' : 'Test again'}</button></div></div>` : ''}
       ${segs}<div style="height:120px"></div>`;
     $('#lback').onclick = () => { this.view = { line: l.name, mode: 'study' }; this.closeBar(); this.render(); };
@@ -363,7 +369,7 @@ const Quiz = {
     const prog = Array.from({ length: ROUND }, (_, i) => `<i class="${i < r.results.length ? (r.results[i] ? 'done' : 'fail') : i === r.results.length ? 'now' : ''}"></i>`).join('');
     if (!q) {
       const good = r.results.filter(Boolean).length;
-      el.innerHTML = `<div class="qprog">${prog}</div><div class="qcard"><div class="kicker">Round done</div><div class="big-stat">${good} / ${ROUND}</div>
+      el.innerHTML = `<div class="qprog">${prog}</div><div class="qcard">${good >= ROUND * 0.8 ? CHECK : ''}<div class="kicker">Round done</div><div class="big-stat">${good} / ${ROUND}</div>
         <div class="muted">perfect answers${streak() ? ` · 🔥 ${streak()} day streak` : ''}</div>
         <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="qhome">Done</button><button class="btn" id="qagain">Another round</button></div></div>`;
       $('#qhome').onclick = () => { this.round = null; this.render(); };
@@ -607,6 +613,7 @@ const MapTab = {
     $('#mshow').onclick = () => { review(n, false); toast(base(n)); input.value = base(n); input.focus(); };
   },
 };
+
 
 /* ---------- boot ---------- */
 renderOg(); renderStreak(); showTab('learn');
