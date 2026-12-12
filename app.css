@@ -57,7 +57,7 @@ main { flex: 1; position: relative; overflow: hidden; }
 .btnrow { display: flex; gap: 10px; }
 .btnrow .btn { flex: 1; }
 .pbar { height: 6px; border-radius: 3px; background: var(--card2); overflow: hidden; }
-.pbar > i { display: block; height: 100%; border-radius: 3px; background: var(--good); transition: width 400ms var(--ease-out); }
+.pbar > i { display: block; height: 100%; border-radius: 3px; background: var(--good); transform-origin: left; transition: transform 250ms var(--ease-out); }
 .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text2); margin: 18px 4px 6px; font-weight: 600; }
 
 /* Learn: line list */
@@ -124,10 +124,12 @@ main { flex: 1; position: relative; overflow: hidden; }
 .group.active .ghead { color: var(--tint); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; min-height: 34px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; font-size: 15px;
-  font-weight: 600; background: var(--card2); animation: pop 220ms var(--ease-out); }
+  font-weight: 600; background: var(--card2); }
+.chip.new { animation: pop 220ms var(--ease-out); }
 .chip i { width: 10px; height: 10px; border-radius: 50%; }
 .chip.missed { background: transparent; border: 1.5px dashed var(--bad); color: var(--bad); animation: none; }
 .chip.ph { background: transparent; border: 1.5px dashed var(--sep); color: var(--text2); animation: none; min-width: 44px; justify-content: center; }
+@keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
 .result { font-size: 17px; font-weight: 600; margin-top: 14px; }
 .result.good { color: var(--good); } .result.bad { color: var(--bad); }
@@ -172,8 +174,15 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
   .btn:hover { opacity: .92; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition-duration: 0ms !important; }
-  .sheet, .toast { transition: opacity 150ms !important; }
+  /* Gentler, not zero: drop movement and scale, keep short fades so changes still read. */
+  *, *::before, *::after { transition-property: opacity, background-color, border-color, color !important; transition-duration: 150ms !important; }
+  .chip.new { animation: fade 150ms ease-out; }
+  .shake { animation: none; }
+  .sheet { transform: none; opacity: 0; pointer-events: none; }
+  .sheet.open { opacity: 1; pointer-events: auto; }
+  .toast { transform: translate(-50%, 0); opacity: 0; }
+  .toast.show { opacity: 1; }
+  .pbar > i { transition: none !important; }
 }
 @media (prefers-reduced-transparency: reduce) {
   .tabbar, .answerbar, .pill { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
