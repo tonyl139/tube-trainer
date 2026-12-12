@@ -66,9 +66,11 @@ function qkey(st) {
   return b + '|' + [...new Set(members.flatMap(m => [...(IDX.lines[m] || [])]))].sort().join(',');
 }
 const mastered = st => !!S.qm[qkey(st)];
+for (const k of Object.keys(S.mapNamed)) if (base(k) !== k) { S.mapNamed[base(k)] = 1; delete S.mapNamed[k]; } // older saves used the suffixed name
+const isNamed = s => !!(S.mapNamed[base(s)] || S.mapNamed[s]); // by plain name: one Hammersmith names both dots
 const lineCore = l => [...new Set(l.segments.flat())].filter(s => NET.stations[s].core);
 // One-off: before mastery was tracked, a station's last answer was right if its box is above 0.
-if (!S.qm) { S.qm = {}; for (const [s, r] of Object.entries(S.srs)) if (r.box > 0 && !S.mapNamed[s] && NET.stations[s]) S.qm[qkey(s)] = 1; save(); }
+if (!S.qm) { S.qm = {}; for (const [s, r] of Object.entries(S.srs)) if (r.box > 0 && !isNamed(s) && NET.stations[s]) S.qm[qkey(s)] = 1; save(); }
 
 /* ---------- fuzzy matching ---------- */
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and')
@@ -517,7 +519,7 @@ const MapTab = {
     }
     let dotsSvg = '', labels = '';
     for (const n of Object.keys(IDX.lines)) {
-      const [x, y] = P[n], st = NET.stations[n], named = S.mapNamed[n];
+      const [x, y] = P[n], st = NET.stations[n], named = isNamed(n);
       const inter = IDX.lines[n].size > 1, r = inter ? 4.2 : 3;
       dotsSvg += `<g class="st" data-s="${esc(n)}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14" fill="transparent"/><circle class="ring ${!st.core ? 'out' : named ? 'named' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/></g>`;
       if (!st.core || named || this.peek) labels += `<text class="lbl ${!named && st.core ? 'peek' : ''}" x="${(x + (st.lx ?? 6)).toFixed(1)}" y="${(y + (st.ly ?? 3)).toFixed(1)}">${esc(base(n))}</text>`;
@@ -526,14 +528,14 @@ const MapTab = {
   },
   render() {
     const el = $('#tab-map');
-    const pool = Object.keys(IDX.lines).filter(s => NET.stations[s].core), named = pool.filter(s => S.mapNamed[s]).length;
+    const pool = Object.keys(IDX.lines).filter(s => NET.stations[s].core), named = new Set(pool.filter(isNamed).map(base)).size;
     if (!el.firstChild || this.dirty) {
       if (!this.vb) { this.layout(); const [cx, cy] = this.P['Oxford Circus'] || [this.W / 2, this.H / 2]; this.vb = { x: cx - 150, y: cy - 200, w: 300, h: 400 }; }
       el.innerHTML = `<div class="mapwrap"><svg id="msvg" xmlns="http://www.w3.org/2000/svg">${this.build()}</svg></div>
         <div class="maphud"><span class="pill" id="mcount"></span><span class="hud-grow"></span><button class="pill btnp" id="mpeek"></button><button class="pill btnp" id="mreset">Reset</button></div>`;
       this.dirty = false; this.bind();
     }
-    $('#mcount').textContent = `${named} / ${pool.length} named`;
+    $('#mcount').textContent = `${named} / ${new Set(pool.map(base)).size} named`;
     $('#mpeek').textContent = this.peek ? 'Hide names' : 'Peek';
     this.applyVB();
   },
@@ -624,7 +626,7 @@ const MapTab = {
   ask(n) {
     const st = NET.stations[n];
     if (!st.core) { toast(`${base(n)} is outside zone 2`); return; }
-    if (S.mapNamed[n]) { toast(`${base(n)} · ${[...IDX.lines[n]].join(', ')}`); return; }
+    if (isNamed(n)) { toast(`${base(n)} · ${[...IDX.lines[n]].join(', ')}`); return; }
     this.select(n);
     const chips = [...IDX.lines[n]].map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('');
     openSheet(`<h3>Which station is this?</h3><div class="muted small">Zone ${esc(st.zone)} · lines:</div><div class="chips" style="margin-top:6px">${chips}</div>
@@ -632,7 +634,7 @@ const MapTab = {
       <div class="btnrow"><button class="btn ghost" id="mshow">Show me</button><button class="btn" id="mok">Check</button></div>`);
     const input = $('#min'); setTimeout(() => input.focus({ preventScroll: true }), 50);
     const check = () => {
-      if (matchStation(input.value, [n])) { S.mapNamed[n] = 1; save(); review(n, true); closeSheet(); this.dirty = true; this.render(); toast(`✓ ${base(n)}`); }
+      if (matchStation(input.value, [n])) { S.mapNamed[base(n)] = 1; save(); review(n, true); closeSheet(); this.dirty = true; this.render(); toast(`✓ ${base(n)}`); }
       else { shake($('#sheet')); input.select(); }
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
