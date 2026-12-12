@@ -502,12 +502,16 @@ const MapTab = {
     const svg = $('#msvg'), pts = new Map(); let start = null, moved = false, hist = [], anim = 0;
     const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); return [this.vb.x + (cx - r.left) / r.width * this.vb.w, this.vb.y + (cy - r.top) / r.height * this.vb.h]; };
     const zoom = (f, cx, cy) => {
-      const v = this.vb, nw = Math.min(Math.max(v.w * f, 120), this.W * 1.3); f = nw / v.w;
+      const v = this.vb, nw = Math.min(Math.max(v.w * f, 120), fitW()); f = nw / v.w;
       const [px, py] = toSvg(cx, cy); v.x = px - (px - v.x) * f; v.y = py - (py - v.y) * f; v.w *= f; v.h *= f; this.applyVB();
     };
     // How far the view centre is past the map's edges (0 when inside).
-    const over = () => { const v = this.vb, cx = v.x + v.w / 2, cy = v.y + v.h / 2;
-      return [cx < 0 ? cx : cx > this.W ? cx - this.W : 0, cy < 0 ? cy : cy > this.H ? cy - this.H : 0]; };
+    // Most zoomed-out view: the whole map just fits the screen (plus a small margin).
+    const fitW = () => { const r = svg.getBoundingClientRect(), asp = r.width / r.height || 0.6; return Math.max(this.W, this.H * asp) * 1.05; };
+    // How far the view has gone past the map (0 when fine). If the view is bigger than the map on an
+    // axis, the map stays centred on that axis; otherwise the view's edges can't pass the map's edges.
+    const axis = (pos, size, total) => size >= total ? pos - (total - size) / 2 : pos < 0 ? pos : pos + size > total ? pos + size - total : 0;
+    const over = () => { const v = this.vb; return [axis(v.x, v.w, this.W), axis(v.y, v.h, this.H)]; };
     const stop = () => { cancelAnimationFrame(anim); anim = 0; };
     // After release: glide with the finger's speed (decaying), then ease back inside the edges.
     const glide = (vx, vy) => {
