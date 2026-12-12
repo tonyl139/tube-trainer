@@ -173,9 +173,23 @@ function onViewport() {
   document.documentElement.style.setProperty('--kb', kb + 'px');
   document.body.classList.toggle('kbd-open', kb > 80 || !!document.activeElement?.matches('.answerbar input'));
 }
+// While typing a quiz answer, keep the question card at the top of the visible area so the station
+// and the answers so far stay on screen above the keyboard (iOS otherwise pans to blank space).
+function pinCard() {
+  const vv = window.visualViewport, tab = $('#tab-quiz'), card = $('#tab-quiz .qcard');
+  if (!vv || !card || !document.activeElement?.matches('#qin')) return;
+  if (window.scrollY || vv.offsetTop) { window.scrollTo(0, 0); onViewport(); } // undo iOS panning the whole page
+  const delta = card.getBoundingClientRect().top - tab.getBoundingClientRect().top - 8;
+  if (Math.abs(delta) > 2) tab.scrollTop += delta;
+}
+let pinTimers = [];
+function schedulePin() { pinTimers.forEach(clearTimeout); pinTimers = [0, 120, 350, 700].map(t => setTimeout(pinCard, t)); }
+window.visualViewport?.addEventListener('resize', schedulePin);
+window.visualViewport?.addEventListener('scroll', () => { if (window.visualViewport.offsetTop > 0) schedulePin(); });
 window.visualViewport?.addEventListener('resize', onViewport);
 window.visualViewport?.addEventListener('scroll', onViewport);
 document.addEventListener('focusin', onViewport);
+document.addEventListener('focusin', e => { if (e.target.id === 'qin') schedulePin(); });
 document.addEventListener('focusout', () => setTimeout(onViewport, 50));
 // Tapping the page (not a control) puts the keyboard away, since iPhone keyboards have no hide key.
 document.querySelector('main').addEventListener('pointerdown', e => {
@@ -410,6 +424,7 @@ const Quiz = {
     }
     if (q.revealed) { this.closeBar(); $('#qnext').onclick = () => this.next(); $('#qnext').focus(); return; }
     this.openBar();
+    schedulePin();
   },
   openBar() {
     const q = this.round.q;
