@@ -127,6 +127,26 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 function openSheet(html) { $('#sheet').innerHTML = '<div class="grab"></div>' + html; $('#sheet').classList.add('open'); $('#scrim').classList.add('open'); }
 function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); MapTab.select?.(null); }
 $('#scrim').addEventListener('click', closeSheet);
+(() => {
+  const sh = $('#sheet'); let y0 = null, hist = [];
+  sh.addEventListener('pointerdown', e => {
+    if (e.target.closest('input, button')) return;
+    y0 = e.clientY; hist = [[e.clientY, e.timeStamp]]; sh.setPointerCapture(e.pointerId); sh.style.transition = 'none';
+  });
+  sh.addEventListener('pointermove', e => {
+    if (y0 == null) return;
+    const dy = e.clientY - y0; hist.push([e.clientY, e.timeStamp]); if (hist.length > 5) hist.shift();
+    sh.style.transform = `translateY(${dy > 0 ? dy : rubber(dy, sh.offsetHeight)}px)`;
+  });
+  const end = e => {
+    if (y0 == null) return;
+    const dy = e.clientY - y0, [ya, ta] = hist[0], [yb, tb] = hist[hist.length - 1];
+    const v = (yb - ya) / Math.max(1, tb - ta); y0 = null;
+    sh.style.transition = ''; sh.style.transform = '';
+    if (dy + project(v) > sh.offsetHeight * 0.4) closeSheet(); // a flick or a long drag closes it
+  };
+  sh.addEventListener('pointerup', end); sh.addEventListener('pointercancel', end);
+})();
 // Keyboard handling: iOS overlays the keyboard instead of resizing the page, so lift the answer bar
 // above it using visualViewport, and hide the tab bar while typing.
 function onViewport() {
@@ -143,6 +163,12 @@ document.addEventListener('focusout', () => setTimeout(onViewport, 50));
 document.querySelector('main').addEventListener('pointerdown', e => {
   if (!e.target.closest('input, button, svg') && document.activeElement?.matches('input')) document.activeElement.blur();
 });
+// iOS Safari only applies :active (press feedback) when a touchstart listener exists.
+document.addEventListener('touchstart', () => {}, { passive: true });
+const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)');
+// Apple's momentum projection: where a flick would come to rest.
+const project = (v /* px per ms */, rate = 0.998) => v * rate / (1 - rate);
+const rubber = (over, dim, c = 0.55) => (over * dim * c) / (dim + c * Math.abs(over));
 function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
 const dots = st => [...(IDX.lines[st] || [])].map(l => `<i style="background:${colour(l)}"></i>`).join('');
 
@@ -249,7 +275,7 @@ const Learn = {
     }
     this.openBar(l);
     const curEl = $(`#st-${cur.si}-${cur.i}`);
-    curEl?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    curEl?.scrollIntoView({ block: 'center', behavior: REDUCED.matches ? 'auto' : 'smooth' });
   },
   openBar(l) {
     let bar = $('#learnBar');
@@ -346,13 +372,14 @@ const Quiz = {
       const perfect = this.perfect(q);
       result = `<div class="result ${perfect ? 'good' : 'bad'}">${perfect ? 'Perfect' : `${q.gotLines.length + q.gotNbrs.length} of ${q.lines.length + q.nbrs.length}${q.wrongLines.length ? `, ${q.wrongLines.length} wrong line${q.wrongLines.length > 1 ? 's' : ''}` : ''}. Missed ones are dashed.`}</div>`;
     }
-    el.innerHTML = `<div class="qprog">${prog}</div>
+    el.innerHTML = `<button class="back" id="qend">‹ End round</button><div class="qprog">${prog}</div>
       <div class="qcard"><div class="kicker">Zone ${esc(st.zone)}</div><div class="station">${esc(q.name)}</div>
         <div class="group ${q.phase === 'lines' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>${q.phase === 'lines' && !q.revealed ? 'Tap every line it is on' : 'Lines'}</span><span>${q.phase === 'lines' && !q.revealed ? `${q.picked.length} picked` : `${q.gotLines.length} / ${q.lines.length}`}</span></div><div class="chips">${lineChips || '<span class="chip ph">?</span>'}</div></div>
         ${q.phase === 'lines' && !q.revealed ? `<div class="btnrow" style="margin-top:16px"><button class="btn ghost" id="qgive2">Give up</button><button class="btn" id="qcheck" ${q.picked.length ? '' : 'disabled'}>Check lines</button></div>` : `<div class="group ${q.phase === 'nbrs' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>Neighbours</span><span>${q.gotNbrs.length} / ${q.nbrs.length}</span></div><div class="chips">${nbrChips || '<span class="chip ph">?</span>'}</div></div>`}
         ${result}</div>
       ${q.revealed ? `<button class="btn" id="qnext">${r.results.length >= ROUND ? 'See score' : 'Next station'}</button>` : ''}
       <div style="height:130px"></div>`;
+    $('#qend').onclick = () => { this.round = null; this.render(); };
     if (q.phase === 'lines' && !q.revealed) {
       this.closeBar();
       el.querySelectorAll('.chip.pick').forEach(b => b.onclick = () => {
@@ -446,7 +473,7 @@ const MapTab = {
     for (const n of Object.keys(IDX.lines)) {
       const [x, y] = P[n], st = NET.stations[n], named = S.mapNamed[n];
       const inter = IDX.lines[n].size > 1, r = inter ? 4.2 : 3;
-      dotsSvg += `<g class="st" data-s="${esc(n)}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="transparent"/><circle class="ring ${!st.core ? 'out' : named ? 'named' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/></g>`;
+      dotsSvg += `<g class="st" data-s="${esc(n)}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14" fill="transparent"/><circle class="ring ${!st.core ? 'out' : named ? 'named' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/></g>`;
       if (!st.core || named || this.peek) labels += `<text class="lbl ${!named && st.core ? 'peek' : ''}" x="${(x + (st.lx ?? 6)).toFixed(1)}" y="${(y + (st.ly ?? 3)).toFixed(1)}">${esc(base(n))}</text>`;
     }
     return `<g>${paths}</g><g>${dotsSvg}</g><g>${labels}</g>`;
@@ -472,15 +499,36 @@ const MapTab = {
     svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
   },
   bind() {
-    const svg = $('#msvg'), pts = new Map(); let start = null, moved = false;
+    const svg = $('#msvg'), pts = new Map(); let start = null, moved = false, hist = [], anim = 0;
     const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); return [this.vb.x + (cx - r.left) / r.width * this.vb.w, this.vb.y + (cy - r.top) / r.height * this.vb.h]; };
     const zoom = (f, cx, cy) => {
       const v = this.vb, nw = Math.min(Math.max(v.w * f, 120), this.W * 1.3); f = nw / v.w;
       const [px, py] = toSvg(cx, cy); v.x = px - (px - v.x) * f; v.y = py - (py - v.y) * f; v.w *= f; v.h *= f; this.applyVB();
     };
+    // How far the view centre is past the map's edges (0 when inside).
+    const over = () => { const v = this.vb, cx = v.x + v.w / 2, cy = v.y + v.h / 2;
+      return [cx < 0 ? cx : cx > this.W ? cx - this.W : 0, cy < 0 ? cy : cy > this.H ? cy - this.H : 0]; };
+    const stop = () => { cancelAnimationFrame(anim); anim = 0; };
+    // After release: glide with the finger's speed (decaying), then ease back inside the edges.
+    const glide = (vx, vy) => {
+      let last = performance.now();
+      const step = now => {
+        const dt = Math.min(32, now - last); last = now;
+        const decay = Math.pow(0.998, dt), r = svg.getBoundingClientRect(), k = this.vb.w / r.width;
+        const [ox, oy] = over();
+        vx *= ox ? decay * 0.9 : decay; vy *= oy ? decay * 0.9 : decay;
+        this.vb.x -= vx * dt * k + ox * 0.15; this.vb.y -= vy * dt * k + oy * 0.15;
+        this.applyVB();
+        const [nx, ny] = over();
+        if (Math.hypot(vx, vy) > 0.02 || Math.hypot(nx, ny) > 0.5) anim = requestAnimationFrame(step); else anim = 0;
+      };
+      if (REDUCED.matches) { const [ox, oy] = over(); this.vb.x -= ox; this.vb.y -= oy; this.applyVB(); return; }
+      anim = requestAnimationFrame(step);
+    };
     svg.addEventListener('pointerdown', e => {
+      stop(); // grabbing the map stops any glide instantly
       svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
-      if (pts.size === 1) { start = { x: e.clientX, y: e.clientY, t: Date.now(), target: e.target.closest('.st') }; moved = false; }
+      if (pts.size === 1) { start = { x: e.clientX, y: e.clientY, t: Date.now(), target: e.target.closest('.st') }; moved = false; hist = [[e.clientX, e.clientY, e.timeStamp]]; }
     });
     svg.addEventListener('pointermove', e => {
       if (!pts.has(e.pointerId)) return;
@@ -488,9 +536,14 @@ const MapTab = {
       const r = svg.getBoundingClientRect();
       if (pts.size === 1) {
         if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) moved = true;
-        if (moved) { this.vb.x -= (e.clientX - prev[0]) / r.width * this.vb.w; this.vb.y -= (e.clientY - prev[1]) / r.height * this.vb.h; this.applyVB(); }
+        hist.push([e.clientX, e.clientY, e.timeStamp]); if (hist.length > 5) hist.shift();
+        if (moved) {
+          // 1:1 tracking inside the map; resistance past the edges (rubber band)
+          const [ox, oy] = over(), rx = ox ? 0.4 : 1, ry = oy ? 0.4 : 1;
+          this.vb.x -= (e.clientX - prev[0]) / r.width * this.vb.w * rx; this.vb.y -= (e.clientY - prev[1]) / r.height * this.vb.h * ry; this.applyVB();
+        }
       } else if (pts.size === 2) {
-        moved = true;
+        moved = true; hist = [];
         const [a, b] = [...pts.values()], other = a === pts.get(e.pointerId) ? b : a;
         const dPrev = Math.hypot(prev[0] - other[0], prev[1] - other[1]), dNow = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
         if (dPrev > 0) zoom(dPrev / dNow, (e.clientX + other[0]) / 2, (e.clientY + other[1]) / 2);
@@ -499,10 +552,16 @@ const MapTab = {
     const up = e => {
       pts.delete(e.pointerId);
       if (pts.size === 0 && start && !moved && start.target) this.ask(start.target.dataset.s);
-      if (pts.size === 0) start = null;
+      if (pts.size === 0) {
+        let vx = 0, vy = 0;
+        if (moved && hist.length > 1) { const [x0, y0, t0] = hist[0], [x1, y1, t1] = hist[hist.length - 1], dt = Math.max(1, t1 - t0);
+          if (e.timeStamp - t1 < 80) { vx = (x1 - x0) / dt; vy = (y1 - y0) / dt; } }
+        if (moved) glide(vx, vy);
+        start = null;
+      }
     };
     svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
-    svg.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.002), e.clientX, e.clientY); }, { passive: false });
+    svg.addEventListener('wheel', e => { e.preventDefault(); stop(); zoom(Math.exp(e.deltaY * 0.002), e.clientX, e.clientY); }, { passive: false });
     $('#mpeek').onclick = () => { this.peek = !this.peek; this.dirty = true; this.render(); };
     $('#mreset').onclick = () => { if (confirm('Clear all the names you have filled in on the map?')) { S.mapNamed = {}; save(); this.dirty = true; this.render(); } };
     window.addEventListener('resize', () => this.applyVB());
