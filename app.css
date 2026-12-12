@@ -129,6 +129,13 @@ main { flex: 1; position: relative; overflow: hidden; }
 .chip i { width: 10px; height: 10px; border-radius: 50%; }
 .chip.missed { background: transparent; border: 1.5px dashed var(--bad); color: var(--bad); animation: none; }
 .chip.ph { background: transparent; border: 1.5px dashed var(--sep); color: var(--text2); animation: none; min-width: 44px; justify-content: center; }
+.streak.bump { display: inline-block; animation: bump 220ms var(--ease-out); }
+@keyframes bump { 50% { transform: scale(1.16); } }
+.done-check { width: 56px; height: 56px; margin: 0 auto 8px; display: block; }
+.done-check circle { fill: var(--good); animation: pop 260ms var(--ease-out); }
+.done-check path { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; stroke-dashoffset: 40; animation: draw 220ms 160ms var(--ease-out) forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.newbest { display: inline-block; margin-top: 8px; padding: 4px 10px; border-radius: 999px; background: var(--good); color: #fff; font-size: 13px; font-weight: 700; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { transform: scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
 .result { font-size: 17px; font-weight: 600; margin-top: 14px; }
@@ -153,12 +160,17 @@ svg .ring.out { fill: var(--card2); stroke: var(--text2); stroke-width: 1; }
 svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
 
 /* Sheet */
-.sheet-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.25); opacity: 0; pointer-events: none; transition: opacity 200ms; z-index: 30; }
-.sheet-scrim.open { opacity: 1; pointer-events: auto; }
+.sheet-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.32); opacity: 0; pointer-events: none; transition: opacity 150ms; z-index: 30; }
+.sheet-scrim.open { opacity: 1; pointer-events: auto; transition-duration: 200ms; }
+@media (prefers-color-scheme: dark) { .sheet-scrim { background: rgba(0,0,0,.6); } }
 .sheet { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); touch-action: none; z-index: 31; background: var(--card); border-radius: 18px 18px 0 0;
   padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateY(105%);
   transition: transform 300ms var(--ease-out); box-shadow: 0 -8px 30px rgba(0,0,0,.15); }
+.sheet:not(.open) { transition-duration: 200ms; }
 .sheet.open { transform: none; }
+.sheet .close { position: absolute; top: 6px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center; color: var(--text2); font-size: 15px; font-weight: 600; transition: opacity 100ms; }
+.sheet .close span { width: 28px; height: 28px; border-radius: 50%; background: var(--card2); display: grid; place-items: center; }
+.sheet .close:active { opacity: .5; }
 .sheet .grab { width: 36px; height: 5px; border-radius: 3px; background: var(--sep); margin: 0 auto 14px; }
 .sheet input { touch-action: manipulation; }
 .sheet h3 { margin: 0 0 4px; font-size: 20px; letter-spacing: -0.01em; }
@@ -167,6 +179,7 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
 .toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 12px); transform: translate(-50%, -150%);
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 15px; font-weight: 600;
   transition: transform 300ms var(--ease-out); z-index: 50; max-width: 90vw; text-align: center; }
+.toast:not(.show) { transition-duration: 200ms; }
 .toast.show { transform: translate(-50%, 0); }
 
 @media (hover: hover) and (pointer: fine) {
@@ -177,6 +190,8 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
   /* Gentler, not zero: drop movement and scale, keep short fades so changes still read. */
   *, *::before, *::after { transition-property: opacity, background-color, border-color, color !important; transition-duration: 150ms !important; }
   .chip.new { animation: fade 150ms ease-out; }
+  .done-check path { animation: none; stroke-dashoffset: 0; }
+  .done-check circle { animation: fade 150ms ease-out; }
   .shake { animation: none; }
   .sheet { transform: none; opacity: 0; pointer-events: none; }
   .sheet.open { opacity: 1; pointer-events: auto; }
