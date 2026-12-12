@@ -107,6 +107,12 @@ main { flex: 1; position: relative; overflow: hidden; }
 .answerbar .tools { display: flex; justify-content: space-between; margin: 2px -8px -6px; }
 .answerbar .tools button { color: var(--tint); font-size: 15px; font-weight: 500; min-height: 44px; padding: 0 8px; transition: opacity 100ms; }
 .kbd-open .tabbar { display: none; }
+/* Quiz typing: drop the big title so the station and answers fit above the keyboard. */
+body.kbd-open:has(#quizBar) .top { display: none; }
+body.kbd-open:has(#quizBar) #qend, body.kbd-open:has(#quizBar) .qprog { display: none; }
+body.kbd-open:has(#quizBar) .qcard { padding-top: 14px; padding-bottom: 14px; }
+body.kbd-open:has(#quizBar) .qcard .station { font-size: 26px; margin-top: 2px; }
+body.kbd-open:has(#quizBar) .group { margin-top: 10px; }
 .kbd-open .answerbar { bottom: var(--kb, 0px); padding-bottom: 10px; }
 .kbd-open .tab { padding-bottom: calc(140px + var(--kb, 0px)); }
 .shake { animation: shake 300ms; }
