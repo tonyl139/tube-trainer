@@ -187,19 +187,21 @@ const Learn = {
     $('#ltest').onclick = () => { this.startTest(l); };
   },
   startTest(l) {
-    // Each segment: first station given, the rest typed in order.
-    const items = [];
-    l.segments.forEach((seg, si) => seg.forEach((s, i) => { if (i > 0) items.push({ si, i, s }); }));
-    // Skip stations already answered in an earlier segment (shared stretches); they're shown as given.
-    const seen = new Set(l.segments.map(seg => seg[0]));
-    const queue = items.filter(it => { if (seen.has(it.s)) { it.given = true; return false; } seen.add(it.s); return true; });
-    this.view = { line: l.name, mode: 'test', items, queue, pos: 0, state: {}, firstTry: 0, hints: 0 };
+    // Walk the stretches in order. A station is shown for free only if it starts a stretch and
+    // hasn't come up yet (an anchor); every other station is asked the first time it appears.
+    const items = [], queue = [], anchors = new Set(), seen = new Set();
+    l.segments.forEach((seg, si) => seg.forEach((s, i) => {
+      if (seen.has(s)) return;
+      seen.add(s);
+      if (i === 0) anchors.add(s); else { const it = { si, i, s }; items.push(it); queue.push(it); }
+    }));
+    this.view = { line: l.name, mode: 'test', items, queue, anchors, pos: 0, state: {}, firstTry: 0, hints: 0 };
     this.render(); $('#tab-learn').scrollTop = 0;
   },
   test(el, l) {
     const v = this.view;
     const cur = v.queue[v.pos];
-    const isGiven = (si, i) => i === 0 || v.items.find(it => it.si === si && it.i === i)?.given;
+    const isGiven = (si, i) => v.anchors.has(l.segments[si][i]);
     const segs = l.segments.map((seg, si) => `<div class="seg"><div class="seg-title">Stretch ${si + 1} of ${l.segments.length}</div>${seg.map((s, i) => {
       const key = si + ':' + i, stt = v.state[s];
       const isCur = cur && cur.si === si && cur.i === i;
