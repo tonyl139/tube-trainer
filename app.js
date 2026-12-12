@@ -7,7 +7,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 /* ---------- storage ---------- */
 const KEY = 'tubetrainer.v1';
-const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {}, rev: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {}, rev: {}, branch: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function markPractice() { const t = today(); if (!S.days.includes(t)) { S.days.push(t); S.days = S.days.slice(-400); save(); renderStreak(); } }
@@ -155,32 +155,44 @@ const Learn = {
       el.querySelectorAll('.row').forEach(r => r.addEventListener('click', () => { this.view = { line: r.dataset.line, mode: 'study' }; this.render(); el.scrollTop = 0; }));
       return;
     }
-    const l = this.directed(lineOf(this.view.line));
+    const l = this.current(this.view.line);
     if (this.view.mode === 'study') return this.study(el, l);
     return this.test(el, l);
   },
-  // Lines can be learnt either way round; reversing flips every stretch and their order.
-  directed(l) { return S.rev[l.name] ? { ...l, segments: l.segments.slice().reverse().map(seg => seg.slice().reverse()) } : l; },
-  dirControl(name) {
-    const segs = lineOf(name).segments, last = segs[segs.length - 1], a = base(segs[0][0]), b = base(last[last.length - 1]), r = !!S.rev[name];
-    return `<div class="seg-ctl" role="group" aria-label="Direction"><button data-rev="0" aria-pressed="${!r}">${esc(a)} → ${esc(b)}</button><button data-rev="1" aria-pressed="${r}">${esc(b)} → ${esc(a)}</button></div>`;
+  // One branch at a time. Each branch can be learnt either way round.
+  current(name) {
+    const l0 = lineOf(name), bi = Math.min(S.branch[name] || 0, l0.segments.length - 1);
+    const seg = S.rev[name] ? l0.segments[bi].slice().reverse() : l0.segments[bi];
+    return { ...l0, segments: [seg], bi, branches: l0.segments.length };
   },
-  bindDir(name, after) {
-    document.querySelectorAll('.seg-ctl button').forEach(btn => btn.onclick = () => { S.rev[name] = btn.dataset.rev === '1'; save(); after(); });
+  branchLabel(seg, rev) { const a = base(seg[0]), b = base(seg[seg.length - 1]); return rev ? `${b} → ${a}` : `${a} → ${b}`; },
+  branchBar(l) {
+    const l0 = lineOf(l.name), rev = !!S.rev[l.name], c = colour(l.name);
+    const chips = l0.segments.map((seg, i) => `<button class="chip pick ${i === l.bi ? 'on' : ''}" data-b="${i}" style="--lc:${c};--fg:${fg(c)}" aria-pressed="${i === l.bi}">${esc(this.branchLabel(seg, rev))}</button>`).join('');
+    const info = l0.segments.length > 1 ? `<div class="muted small" style="margin:0 2px 6px">Branch ${l.bi + 1} of ${l0.segments.length} · swipe for more</div>` : '';
+    return `${info}<div class="branchbar"><div class="chips">${chips}</div>
+      <button class="revbtn" id="lrev" aria-label="Reverse direction"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Reverse</span></button></div>`;
+  },
+  bindBranchBar(l) {
+    document.querySelectorAll('.branchbar .chip.pick').forEach(b => b.onclick = () => { S.branch[l.name] = +b.dataset.b; save(); this.view = { line: l.name, mode: 'study' }; this.render(); });
+    $('#lrev').onclick = () => { S.rev[l.name] = !S.rev[l.name]; save(); this.render(); };
   },
   segTitle(seg) { return `${base(seg[0])} → ${base(seg[seg.length - 1])}`; },
   study(el, l) {
-    const segs = l.segments.map(seg => `<div class="seg"><div class="seg-title">${esc(this.segTitle(seg))}</div>${seg.map(s => {
+    const seg = l.segments[0];
+    const stops = seg.map(s => {
       const st = NET.stations[s];
       return `<div class="stop ${st.core ? '' : 'out'}" style="--lc:${colour(l.name)}"><span class="sname">${esc(s)}</span><span class="dots">${dots(s)}</span><span class="zone">Z${esc(st.zone)}</span></div>`;
-    }).join('')}</div>`).join('');
+    }).join('');
     const best = S.lineBest[l.name];
     el.innerHTML = `<button class="back" id="lback">‹ Lines</button>
       <div class="linehead"><span class="bar" style="background:${colour(l.name)}"></span><h2>${esc(l.name)}</h2></div>
-      ${this.dirControl(l.name)}
-      <p class="muted" style="margin:0 0 12px">Faded stations are outside zone 2. They're here because they're neighbours.${best != null ? ` Best test score: ${best}%.` : ''}</p>
-      ${segs}<button class="btn" id="ltest">Test me</button>`;
-    this.bindDir(l.name, () => this.render());
+      ${this.branchBar(l)}
+      <button class="btn" id="ltest" style="margin-bottom:12px">Test me on this branch</button>
+      <div class="seg">${stops}</div>
+      <p class="muted small" style="margin:0 4px 12px">Faded stations are outside zone 2 but count as neighbours.${best != null ? ` Best test score: ${best}%.` : ''}</p>`;
+    this.bindBranchBar(l);
+    document.querySelector('.branchbar .chip.on')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     $('#lback').onclick = () => { this.view = null; this.render(); };
     $('#ltest').onclick = () => { this.startTest(l); };
   },
@@ -200,7 +212,7 @@ const Learn = {
     const v = this.view;
     const cur = v.queue[v.pos];
     const isGiven = (si, i) => v.anchors.has(l.segments[si][i]);
-    const segs = l.segments.map((seg, si) => `<div class="seg"><div class="seg-title">Stretch ${si + 1} of ${l.segments.length}</div>${seg.map((s, i) => {
+    const segs = l.segments.map((seg, si) => `<div class="seg"><div class="seg-title">${esc(this.branchLabel(seg, false))}</div>${seg.map((s, i) => {
       const key = si + ':' + i, stt = v.state[s];
       const isCur = cur && cur.si === si && cur.i === i;
       let cls = 'blank', label = '• • •';
@@ -215,14 +227,17 @@ const Learn = {
       <div class="card" style="padding:12px 16px"><div class="muted small" style="margin-bottom:6px">${done ? 'Done' : `Station ${v.pos + 1} of ${v.queue.length}`}</div>
       <div class="pbar"><i style="width:${Math.round(100 * v.pos / Math.max(1, v.queue.length))}%"></i></div></div>
       ${done ? `<div class="qcard"><div class="kicker">Score</div><div class="big-stat">${pct}%</div><div class="muted">${v.firstTry} of ${v.queue.length} right first time</div>
-        <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="lflip">Test other way</button><button class="btn" id="lagain">Test again</button></div></div>` : ''}
+        <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="lflip">Test reversed</button><button class="btn" id="lagain">${l.branches > 1 ? 'Next branch' : 'Test again'}</button></div></div>` : ''}
       ${segs}<div style="height:120px"></div>`;
     $('#lback').onclick = () => { this.view = { line: l.name, mode: 'study' }; this.closeBar(); this.render(); };
     if (done) {
       this.closeBar();
       S.lineBest[l.name] = Math.max(S.lineBest[l.name] || 0, pct); save();
-      $('#lflip').onclick = () => { S.rev[l.name] = !S.rev[l.name]; save(); this.startTest(this.directed(lineOf(l.name))); };
-      $('#lagain').onclick = () => this.startTest(l);
+      $('#lflip').onclick = () => { S.rev[l.name] = !S.rev[l.name]; save(); this.startTest(this.current(l.name)); };
+      $('#lagain').onclick = () => {
+        if (l.branches > 1) { S.branch[l.name] = (l.bi + 1) % l.branches; save(); }
+        this.startTest(this.current(l.name));
+      };
       return;
     }
     this.openBar(l);

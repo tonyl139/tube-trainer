@@ -192,3 +192,16 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
 .chip.pick.on i { background: var(--fg) !important; }
 .chip.wrong { background: transparent; border: 1.5px solid var(--bad); color: var(--bad); text-decoration: line-through; animation: none; }
 .sticky-actions { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); padding: 8px 0; background: var(--bg); }
+
+/* Learn: branch picker */
+.branchbar { display: flex; gap: 8px; align-items: center; margin: 0 -16px 12px 0; }
+/* one swipeable row of branches */
+.branchbar .chips { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  scroll-snap-type: x proximity; padding: 2px 16px 2px 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12px, #000 85%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12px, #000 85%, transparent); padding-left: 8px; }
+.branchbar .chips::-webkit-scrollbar { display: none; }
+.branchbar .chip.pick { font-size: 14px; min-height: 40px; white-space: nowrap; flex: none; scroll-snap-align: start; }
+.branchbar .revbtn { order: -1; }
+.revbtn { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1px; width: 60px; padding: 4px 0; border-radius: 12px;
+  background: var(--card); color: var(--tint); font-size: 12px; font-weight: 600; transition: transform 100ms var(--ease-out); }
+.revbtn svg { width: 22px; height: 22px; }
+.revbtn:active { transform: scale(.95); }
