@@ -50,6 +50,13 @@ const DARK = window.matchMedia('(prefers-color-scheme: dark)');
 const colour = name => (name === 'Northern' && DARK.matches) ? '#d1d1d6' : (lineOf(name)?.colour || '#888');
 DARK.addEventListener?.('change', () => { MapTab.dirty = true; showTab(current); });
 const corePool = () => Object.keys(NET.stations).filter(s => NET.stations[s].core && IDX.lines[s]);
+// Quiz asks by plain name: same-name stations (e.g. the two Hammersmiths) become one question, so the
+// name never gives the lines away. Keyed by the first member's name for progress.
+function quizGroups() {
+  const g = {};
+  for (const s of corePool()) (g[base(s)] ||= []).push(s);
+  return g;
+}
 const lineCore = l => [...new Set(l.segments.flat())].filter(s => NET.stations[s].core);
 
 /* ---------- fuzzy matching ---------- */
@@ -282,7 +289,7 @@ const Quiz = {
   round: null,
   reset() { this.round = null; },
   pick(exclude) {
-    const pool = corePool().filter(s => !exclude.has(s)), now = Date.now();
+    const groups = quizGroups(), pool = Object.values(groups).map(m => m[0]).filter(s => !exclude.has(s)), now = Date.now();
     const due = pool.filter(s => S.srs[s] && S.srs[s].due <= now).sort((a, b) => S.srs[a].box - S.srs[b].box);
     const fresh = pool.filter(s => !S.srs[s]);
     const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
@@ -296,13 +303,16 @@ const Quiz = {
     const r = this.round;
     if (r.results.length >= ROUND) { r.q = null; return this.render(); }
     const s = this.pick(r.used); r.used.add(s);
-    r.q = { s, lines: [...IDX.lines[s]], nbrs: [...IDX.nbr[s]], gotLines: [], wrongLines: [], picked: [], gotNbrs: [], phase: 'lines', revealed: false };
+    const members = quizGroups()[base(s)];
+    const lines = [...new Set(members.flatMap(m => [...IDX.lines[m]]))];
+    const nbrs = [...new Set(members.flatMap(m => [...IDX.nbr[m]]))].filter(n => !members.includes(n));
+    r.q = { s, name: base(s), members, lines, nbrs, gotLines: [], wrongLines: [], picked: [], gotNbrs: [], phase: 'lines', revealed: false };
     this.render();
   },
   render() {
     const el = $('#tab-quiz');
     if (!this.round) {
-      const pool = corePool(), m = pool.filter(mastered).length, due = pool.filter(s => S.srs[s] && S.srs[s].due <= Date.now()).length;
+      const pool = Object.values(quizGroups()).map(m => m[0]), m = pool.filter(mastered).length, due = pool.filter(s => S.srs[s] && S.srs[s].due <= Date.now()).length;
       el.innerHTML = `<div class="qcard"><div class="kicker">Mastered</div><div class="big-stat">${m}<span class="muted" style="font-size:22px"> / ${pool.length}</span></div>
         <div class="pbar" style="margin:10px 0 6px"><i style="width:${Math.round(100 * m / pool.length)}%"></i></div>
         <div class="muted">${due ? `${due} due for review` : 'Nothing due. New stations next.'}</div></div>
@@ -337,12 +347,11 @@ const Quiz = {
       result = `<div class="result ${perfect ? 'good' : 'bad'}">${perfect ? 'Perfect' : `${q.gotLines.length + q.gotNbrs.length} of ${q.lines.length + q.nbrs.length}${q.wrongLines.length ? `, ${q.wrongLines.length} wrong line${q.wrongLines.length > 1 ? 's' : ''}` : ''}. Missed ones are dashed.`}</div>`;
     }
     el.innerHTML = `<div class="qprog">${prog}</div>
-      <div class="qcard"><div class="kicker">Zone ${esc(st.zone)}</div><div class="station">${esc(q.s)}</div>
+      <div class="qcard"><div class="kicker">Zone ${esc(st.zone)}</div><div class="station">${esc(q.name)}</div>
         <div class="group ${q.phase === 'lines' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>${q.phase === 'lines' && !q.revealed ? 'Tap every line it is on' : 'Lines'}</span><span>${q.phase === 'lines' && !q.revealed ? `${q.picked.length} picked` : `${q.gotLines.length} / ${q.lines.length}`}</span></div><div class="chips">${lineChips || '<span class="chip ph">?</span>'}</div></div>
-        <div class="group ${q.phase === 'nbrs' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>Neighbours</span><span>${q.gotNbrs.length} / ${q.nbrs.length}</span></div><div class="chips">${nbrChips || '<span class="chip ph">?</span>'}</div></div>
+        ${q.phase === 'lines' && !q.revealed ? `<div class="btnrow" style="margin-top:16px"><button class="btn ghost" id="qgive2">Give up</button><button class="btn" id="qcheck" ${q.picked.length ? '' : 'disabled'}>Check lines</button></div>` : `<div class="group ${q.phase === 'nbrs' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>Neighbours</span><span>${q.gotNbrs.length} / ${q.nbrs.length}</span></div><div class="chips">${nbrChips || '<span class="chip ph">?</span>'}</div></div>`}
         ${result}</div>
       ${q.revealed ? `<button class="btn" id="qnext">${r.results.length >= ROUND ? 'See score' : 'Next station'}</button>` : ''}
-      ${q.phase === 'lines' && !q.revealed ? `<div class="btnrow sticky-actions"><button class="btn ghost" id="qgive2">Give up</button><button class="btn" id="qcheck" ${q.picked.length ? '' : 'disabled'}>Check lines</button></div>` : ''}
       <div style="height:130px"></div>`;
     if (q.phase === 'lines' && !q.revealed) {
       this.closeBar();
@@ -404,7 +413,7 @@ const Quiz = {
     const r = this.round, q = r.q; if (q.revealed) return;
     q.revealed = true;
     const ok = this.perfect(q);
-    r.results.push(ok); review(q.s, ok);
+    r.results.push(ok); q.members.forEach(m => review(m, ok));
     this.render();
   },
 };
