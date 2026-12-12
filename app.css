@@ -123,7 +123,7 @@ body.kbd-open:has(#quizBar) .group { margin-top: 10px; }
 .qcard .kicker { font-size: 13px; color: var(--text2); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .qcard .station { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; margin: 6px 0 4px; }
 .qprog { display: flex; gap: 4px; justify-content: center; margin: 2px 0 14px; }
-.qprog i { width: 22px; height: 4px; border-radius: 2px; background: var(--card2); }
+.qprog i { width: 22px; height: 4px; border-radius: 2px; background: var(--sep); }
 .qprog i.done { background: var(--good); } .qprog i.fail { background: var(--bad); } .qprog i.now { background: var(--tint); }
 .group { text-align: left; margin-top: 14px; }
 .group .ghead { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--text2); margin-bottom: 6px; }
@@ -245,3 +245,11 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
   .chip.pick { border-color: var(--text2); }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root { --sep: rgba(235,235,245,.5); --text2: rgba(235,235,245,.85); } }
+
+/* Learn: one obvious next step */
+.btn.continue { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; text-align: left; padding: 12px 14px 12px 12px; min-height: 64px; }
+.btn.continue .swatch { width: 6px; align-self: stretch; border-radius: 3px; flex: none; box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); }
+.btn.continue .grow { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.btn.continue .ct { font-size: 17px; font-weight: 600; }
+.btn.continue .cs { font-size: 13px; font-weight: 500; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn.continue .chev { color: inherit; opacity: .8; font-size: 22px; }

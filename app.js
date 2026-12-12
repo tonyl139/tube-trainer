@@ -229,8 +229,15 @@ const Learn = {
           <span class="grow"><div class="name">${esc(l.name)}</div><div class="sub">${core.length} stations · ${pct}% mastered</div>
           ${pbar('row:' + l.name, pct / 100)}</span><span class="chev">›</span></button>`;
       }).join('');
-      el.innerHTML = `<p class="muted" style="margin:0 4px 12px">Pick a line. Study it, then type the stations back from memory. About 2 minutes each.</p><div class="list">${rows}</div>`;
-      el.querySelectorAll('.row').forEach(r => r.addEventListener('click', () => { this.view = { line: r.dataset.line, mode: 'study' }; this.render(); el.scrollTop = 0; }));
+      // One obvious next step: carry on with the last line, or start with the first one.
+      const lines = visibleLines(), next = lines.find(l => l.name === S.lastLine) || lines[0];
+      const nc = this.current(next.name), sub = nc.branches > 1 ? this.branchLabel(nc.segments[0], false) : `${lineCore(next).length} stations`;
+      el.innerHTML = `<button class="btn continue" id="lcont" style="--lc:${colour(next.name)}"><span class="swatch" style="background:${colour(next.name)}"></span>
+          <span class="grow"><span class="ct">${S.lastLine ? 'Continue' : 'Start'}: ${esc(next.name)}</span><span class="cs">${esc(sub)}</span></span><span class="chev">›</span></button>
+        <p class="muted" style="margin:14px 4px 10px">Or pick a line. Study it, then type the stations back from memory. About 2 minutes each.</p><div class="list">${rows}</div>`;
+      const open = name => { S.lastLine = name; save(); this.view = { line: name, mode: 'study' }; this.render(); el.scrollTop = 0; };
+      $('#lcont').onclick = () => open(next.name);
+      el.querySelectorAll('.row').forEach(r => r.addEventListener('click', () => open(r.dataset.line)));
       return;
     }
     const l = this.current(this.view.line);
@@ -535,7 +542,7 @@ const MapTab = {
         <div class="maphud"><span class="pill" id="mcount"></span><span class="hud-grow"></span><button class="pill btnp" id="mpeek"></button><button class="pill btnp" id="mreset">Reset</button></div>`;
       this.dirty = false; this.bind();
     }
-    $('#mcount').textContent = `${named} / ${new Set(pool.map(base)).size} named`;
+    $('#mcount').textContent = named ? `${named} / ${new Set(pool.map(base)).size} named` : 'Tap a dot to name it';
     $('#mpeek').textContent = this.peek ? 'Hide names' : 'Peek';
     this.applyVB();
   },
@@ -644,8 +651,29 @@ const MapTab = {
 };
 
 
+/* ---------- resume after iPhone closes the app ---------- */
+// Home-screen apps get killed in the background. Keep the open test or round and the tab, and put the
+// user straight back there (within 12 hours).
+const SESSION = 'tubetrainer.session';
+const toJSON = (k, v) => v instanceof Set ? { __set: [...v] } : v;
+const fromJSON = (k, v) => v && v.__set ? new Set(v.__set) : v;
+function saveSession() {
+  try { localStorage.setItem(SESSION, JSON.stringify({ t: Date.now(), og: S.og, tab: current, learn: Learn.view, quiz: Quiz.round }, toJSON)); } catch {}
+}
+function restoreSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION) || 'null', fromJSON);
+    if (!s || Date.now() - s.t > 12 * 36e5 || s.og !== S.og) return 'learn';
+    if (s.learn && lineOf(s.learn.line)) Learn.view = s.learn;
+    if (s.quiz) Quiz.round = s.quiz;
+    return titles[s.tab] ? s.tab : 'learn';
+  } catch { return 'learn'; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveSession(); });
+window.addEventListener('pagehide', saveSession);
+
 /* ---------- boot ---------- */
-renderOg(); renderStreak(); showTab('learn');
+renderOg(); renderStreak(); showTab(restoreSession());
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 window.__tt = { S, IDX: () => IDX, matchStation, autoAccept, matchLine, Quiz, Learn, MapTab };
 })();
