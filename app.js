@@ -1,0 +1,502 @@
+/* Tube Trainer - learn London zone 1-2 stations, lines and neighbours. Offline, no accounts. */
+(() => {
+'use strict';
+const NET = window.NETWORK;
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- storage ---------- */
+const KEY = 'tubetrainer.v1';
+const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function markPractice() { const t = today(); if (!S.days.includes(t)) { S.days.push(t); S.days = S.days.slice(-400); save(); renderStreak(); } }
+function streak() {
+  const set = new Set(S.days); let n = 0; const d = new Date();
+  if (!set.has(today())) d.setDate(d.getDate() - 1);
+  for (;;) { const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; if (!set.has(k)) break; n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+/* Spaced repetition (Leitner boxes 0-5). Box >= 3 counts as mastered. */
+const GAP_DAYS = [0, 1, 2, 4, 8, 16];
+function review(station, ok) {
+  const r = S.srs[station] || { box: 0, due: 0, seen: 0, right: 0 };
+  r.seen++; if (ok) { r.right++; r.box = Math.min(5, r.box + 1); } else r.box = 0;
+  r.due = Date.now() + (ok ? GAP_DAYS[r.box] * 864e5 : 5 * 60e3);
+  S.srs[station] = r; save(); markPractice();
+}
+const mastered = st => (S.srs[st]?.box || 0) >= 3;
+
+/* ---------- network helpers (respect Overground toggle) ---------- */
+const SUFFIX = /\s\((Bakerloo|Circle, District, H&C|H&C and Circle|District and Piccadilly|Central|Weaver)\)$/;
+const base = n => n.replace(SUFFIX, '');
+const visibleLines = () => NET.lines.filter(l => S.og || !l.overground);
+function index() {
+  const lines = {}, nbr = {};
+  for (const l of visibleLines()) for (const seg of l.segments) seg.forEach((s, i) => {
+    (lines[s] ||= new Set()).add(l.name);
+    nbr[s] ||= new Set();
+    if (i > 0) nbr[s].add(seg[i - 1]);
+    if (i < seg.length - 1) nbr[s].add(seg[i + 1]);
+  });
+  return { lines, nbr };
+}
+let IDX = index();
+const lineOf = name => NET.lines.find(l => l.name === name);
+const DARK = window.matchMedia('(prefers-color-scheme: dark)');
+// Northern is black; swap to light grey in dark mode so it stays visible.
+const colour = name => (name === 'Northern' && DARK.matches) ? '#d1d1d6' : (lineOf(name)?.colour || '#888');
+DARK.addEventListener?.('change', () => { MapTab.dirty = true; showTab(current); });
+const corePool = () => Object.keys(NET.stations).filter(s => NET.stations[s].core && IDX.lines[s]);
+const lineCore = l => [...new Set(l.segments.flat())].filter(s => NET.stations[s].core);
+
+/* ---------- fuzzy matching ---------- */
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and')
+  .replace(/\bsaint\b/g, 'st').replace(/\bstreet\b/g, 'st').replace(/\broad\b/g, 'rd').replace(/[^a-z0-9]/g, '');
+function lev(a, b) {
+  if (Math.abs(a.length - b.length) > 3) return 9;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+const tol = n => n.length <= 4 ? 0 : n.length <= 8 ? 1 : 2;
+const ST_ALIAS = { kingscross: "King's Cross St Pancras", stpancras: "King's Cross St Pancras", kingscrossstpancras: "King's Cross St Pancras",
+  elephant: 'Elephant & Castle', olympia: 'Kensington (Olympia)', kensingtonolympia: 'Kensington (Olympia)', tcr: 'Tottenham Court Road',
+  shepherdsbushcentral: "Shepherd's Bush", highburyislington: 'Highbury & Islington', hampsteadheath: 'Hampstead Heath' };
+/* Return the candidate whose name matches the typed text, or null. */
+function matchStation(text, candidates) {
+  const t = norm(text); if (!t) return null;
+  const aliased = ST_ALIAS[t];
+  let best = null, bestD = 99;
+  for (const c of candidates) {
+    if (aliased && c === aliased) return c;
+    for (const form of [norm(c), norm(base(c))]) {
+      if (form === t) return c;
+      const d = lev(t, form);
+      if (d <= tol(form) && d < bestD) { best = c; bestD = d; }
+    }
+  }
+  return best;
+}
+const LINE_ALIAS = { met: 'Metropolitan', picc: 'Piccadilly', handc: 'Hammersmith & City', hc: 'Hammersmith & City', hammersmith: 'Hammersmith & City',
+  hammersmithcity: 'Hammersmith & City', wandc: 'Waterloo & City', wc: 'Waterloo & City', waterloocity: 'Waterloo & City', waterloo: 'Waterloo & City',
+  liz: 'Elizabeth', lizzy: 'Elizabeth', elizabethline: 'Elizabeth', crossrail: 'Elizabeth', docklands: 'DLR', docklandslightrailway: 'DLR', dlr: 'DLR', bakerloo: 'Bakerloo' };
+function matchLine(text, candidates) {
+  const t = norm(text); if (!t) return null;
+  if (LINE_ALIAS[t] && candidates.includes(LINE_ALIAS[t])) return LINE_ALIAS[t];
+  let best = null, bestD = 99;
+  for (const c of candidates) {
+    const f = norm(c); if (f === t || (t.length >= 4 && f.startsWith(t))) return c;
+    const d = lev(t, f); if (d <= tol(f) && d < bestD) { best = c; bestD = d; }
+  }
+  return best;
+}
+
+/* ---------- UI shell ---------- */
+const titles = { learn: 'Learn', map: 'Map', quiz: 'Quiz' };
+let current = 'learn';
+function showTab(name) {
+  current = name;
+  document.querySelectorAll('.tabbtn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + name));
+  $('#title').textContent = titles[name];
+  closeSheet(); Learn.closeBar(); Quiz.closeBar();
+  if (name === 'learn') Learn.render();
+  if (name === 'map') MapTab.render();
+  if (name === 'quiz') Quiz.render();
+}
+document.querySelectorAll('.tabbtn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+function renderStreak() { const n = streak(); $('#streak').textContent = n ? `🔥 ${n}` : ''; }
+function renderOg() { $('#ogToggle').setAttribute('aria-pressed', String(S.og)); $('#ogToggle').textContent = S.og ? 'Overground on' : 'Overground off'; }
+$('#ogToggle').addEventListener('click', () => {
+  S.og = !S.og; save(); IDX = index(); renderOg();
+  toast(S.og ? 'Overground lines added' : 'Overground lines hidden');
+  Learn.view = null; Quiz.reset(); MapTab.dirty = true; showTab(current);
+});
+let toastTimer;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600); }
+function openSheet(html) { $('#sheet').innerHTML = '<div class="grab"></div>' + html; $('#sheet').classList.add('open'); $('#scrim').classList.add('open'); }
+function closeSheet() { $('#sheet').classList.remove('open'); $('#scrim').classList.remove('open'); MapTab.select?.(null); }
+$('#scrim').addEventListener('click', closeSheet);
+// Keyboard handling: iOS overlays the keyboard instead of resizing the page, so lift the answer bar
+// above it using visualViewport, and hide the tab bar while typing.
+function onViewport() {
+  const vv = window.visualViewport; if (!vv) return;
+  const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  document.documentElement.style.setProperty('--kb', kb + 'px');
+  document.body.classList.toggle('kbd-open', kb > 80 || !!document.activeElement?.matches('.answerbar input'));
+}
+window.visualViewport?.addEventListener('resize', onViewport);
+window.visualViewport?.addEventListener('scroll', onViewport);
+document.addEventListener('focusin', onViewport);
+document.addEventListener('focusout', () => setTimeout(onViewport, 50));
+// Tapping the page (not a control) puts the keyboard away, since iPhone keyboards have no hide key.
+document.querySelector('main').addEventListener('pointerdown', e => {
+  if (!e.target.closest('input, button, svg') && document.activeElement?.matches('input')) document.activeElement.blur();
+});
+function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
+const dots = st => [...(IDX.lines[st] || [])].map(l => `<i style="background:${colour(l)}"></i>`).join('');
+
+/* ---------- LEARN ---------- */
+const Learn = {
+  view: null, // null = list, {line, mode:'study'|'test', ...}
+  render() {
+    const el = $('#tab-learn');
+    if (!this.view) {
+      const rows = visibleLines().map(l => {
+        const core = lineCore(l), m = core.filter(mastered).length, pct = core.length ? Math.round(100 * m / core.length) : 0;
+        return `<button class="row" data-line="${esc(l.name)}"><span class="swatch" style="background:${colour(l.name)}"></span>
+          <span class="grow"><div class="name">${esc(l.name)}</div><div class="sub">${core.length} stations · ${pct}% mastered</div>
+          <div class="pbar"><i style="width:${pct}%"></i></div></span><span class="chev">›</span></button>`;
+      }).join('');
+      el.innerHTML = `<p class="muted" style="margin:0 4px 12px">Pick a line. Study it, then type the stations back from memory. About 2 minutes each.</p><div class="list">${rows}</div>`;
+      el.querySelectorAll('.row').forEach(r => r.addEventListener('click', () => { this.view = { line: r.dataset.line, mode: 'study' }; this.render(); el.scrollTop = 0; }));
+      return;
+    }
+    const l = lineOf(this.view.line);
+    if (this.view.mode === 'study') return this.study(el, l);
+    return this.test(el, l);
+  },
+  segTitle(seg) { return `${base(seg[0])} → ${base(seg[seg.length - 1])}`; },
+  study(el, l) {
+    const segs = l.segments.map(seg => `<div class="seg"><div class="seg-title">${esc(this.segTitle(seg))}</div>${seg.map(s => {
+      const st = NET.stations[s];
+      return `<div class="stop ${st.core ? '' : 'out'}" style="--lc:${colour(l.name)}"><span class="sname">${esc(s)}</span><span class="dots">${dots(s)}</span><span class="zone">Z${esc(st.zone)}</span></div>`;
+    }).join('')}</div>`).join('');
+    const best = S.lineBest[l.name];
+    el.innerHTML = `<button class="back" id="lback">‹ Lines</button>
+      <div class="linehead"><span class="bar" style="background:${colour(l.name)}"></span><h2>${esc(l.name)}</h2></div>
+      <p class="muted" style="margin:0 0 12px">Faded stations are outside zone 2. They're here because they're neighbours.${best != null ? ` Best test score: ${best}%.` : ''}</p>
+      ${segs}<button class="btn" id="ltest">Test me</button>`;
+    $('#lback').onclick = () => { this.view = null; this.render(); };
+    $('#ltest').onclick = () => { this.startTest(l); };
+  },
+  startTest(l) {
+    // Each segment: first station given, the rest typed in order.
+    const items = [];
+    l.segments.forEach((seg, si) => seg.forEach((s, i) => { if (i > 0) items.push({ si, i, s }); }));
+    // Skip stations already answered in an earlier segment (shared stretches); they're shown as given.
+    const seen = new Set(l.segments.map(seg => seg[0]));
+    const queue = items.filter(it => { if (seen.has(it.s)) { it.given = true; return false; } seen.add(it.s); return true; });
+    this.view = { line: l.name, mode: 'test', items, queue, pos: 0, state: {}, firstTry: 0, hints: 0 };
+    this.render(); $('#tab-learn').scrollTop = 0;
+  },
+  test(el, l) {
+    const v = this.view;
+    const cur = v.queue[v.pos];
+    const isGiven = (si, i) => i === 0 || v.items.find(it => it.si === si && it.i === i)?.given;
+    const segs = l.segments.map((seg, si) => `<div class="seg"><div class="seg-title">Stretch ${si + 1} of ${l.segments.length}</div>${seg.map((s, i) => {
+      const key = si + ':' + i, stt = v.state[s];
+      const isCur = cur && cur.si === si && cur.i === i;
+      let cls = 'blank', label = '• • •';
+      if (isGiven(si, i) || stt) { cls = stt === 'miss' ? 'miss' : stt === 'ok' ? 'ok' : ''; label = esc(s); }
+      if (isCur) { cls = 'current'; label = v.hint ? esc(s.slice(0, v.hint)) + '…' : 'Next station?'; }
+      return `<div class="stop ${cls} ${NET.stations[s].core ? '' : 'out'}" id="st-${key.replace(':', '-')}" style="--lc:${colour(l.name)}"><span class="sname">${label}</span></div>`;
+    }).join('')}</div>`).join('');
+    const done = v.pos >= v.queue.length;
+    const pct = v.queue.length ? Math.round(100 * v.firstTry / v.queue.length) : 100;
+    el.innerHTML = `<button class="back" id="lback">‹ Stop</button>
+      <div class="linehead"><span class="bar" style="background:${colour(l.name)}"></span><h2>${esc(l.name)}</h2></div>
+      <div class="card" style="padding:12px 16px"><div class="muted small" style="margin-bottom:6px">${done ? 'Done' : `Station ${v.pos + 1} of ${v.queue.length}`}</div>
+      <div class="pbar"><i style="width:${Math.round(100 * v.pos / Math.max(1, v.queue.length))}%"></i></div></div>
+      ${done ? `<div class="qcard"><div class="kicker">Score</div><div class="big-stat">${pct}%</div><div class="muted">${v.firstTry} of ${v.queue.length} right first time</div>
+        <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="lstudy">Study again</button><button class="btn" id="lagain">Test again</button></div></div>` : ''}
+      ${segs}<div style="height:120px"></div>`;
+    $('#lback').onclick = () => { this.view = { line: l.name, mode: 'study' }; this.closeBar(); this.render(); };
+    if (done) {
+      this.closeBar();
+      S.lineBest[l.name] = Math.max(S.lineBest[l.name] || 0, pct); save();
+      $('#lstudy').onclick = () => { this.view = { line: l.name, mode: 'study' }; this.render(); };
+      $('#lagain').onclick = () => this.startTest(l);
+      return;
+    }
+    this.openBar(l);
+    const curEl = $(`#st-${cur.si}-${cur.i}`);
+    curEl?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  },
+  openBar(l) {
+    let bar = $('#learnBar');
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'learnBar'; bar.className = 'answerbar';
+      bar.innerHTML = `<div class="inrow"><input id="lin" placeholder="Type the next station" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"></div>
+        <div class="tools"><button id="lhint">Hint</button><button id="lreveal">Show me</button></div>`;
+      document.body.appendChild(bar);
+      const input = $('#lin');
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') this.submit(input.value); });
+      input.addEventListener('input', () => { if (matchStation(input.value, [this.view.queue[this.view.pos].s]) && norm(input.value).length >= norm(base(this.view.queue[this.view.pos].s)).length - 1) this.submit(input.value); });
+      $('#lhint').addEventListener('pointerdown', e => { e.preventDefault(); const v = this.view; v.hint = Math.min((v.hint || 0) + 2, v.queue[v.pos].s.length); v.used = true; this.render(); });
+      $('#lreveal').addEventListener('pointerdown', e => { e.preventDefault(); this.advance(false); });
+    }
+    if (document.activeElement?.id !== 'lin') $('#lin').focus({ preventScroll: true });
+  },
+  closeBar() { $('#learnBar')?.remove(); document.body.classList.remove('kbd-open'); },
+  submit(text) {
+    const v = this.view, cur = v.queue[v.pos];
+    if (matchStation(text, [cur.s])) this.advance(!v.used && !v.wrong);
+    else if (text.trim()) { v.wrong = true; shake($('#learnBar')); $('#lin').select(); }
+  },
+  advance(ok) {
+    const v = this.view, cur = v.queue[v.pos];
+    v.state[cur.s] = ok ? 'ok' : 'miss';
+    if (ok) v.firstTry++;
+    if (NET.stations[cur.s].core && ok) markPractice();
+    v.pos++; v.hint = 0; v.used = false; v.wrong = false;
+    $('#lin').value = '';
+    this.render();
+  },
+};
+
+/* ---------- QUIZ ---------- */
+const ROUND = 10;
+const Quiz = {
+  round: null,
+  reset() { this.round = null; },
+  pick(exclude) {
+    const pool = corePool().filter(s => !exclude.has(s)), now = Date.now();
+    const due = pool.filter(s => S.srs[s] && S.srs[s].due <= now).sort((a, b) => S.srs[a].box - S.srs[b].box);
+    const fresh = pool.filter(s => !S.srs[s]);
+    const shuffle = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+    // Mix: due reviews first, then new stations, then the weakest of the rest.
+    if (due.length && (Math.random() < .7 || !fresh.length)) return shuffle(due.slice(0, 5))[0];
+    if (fresh.length) return shuffle(fresh)[0];
+    return pool.sort((a, b) => (S.srs[a].box - S.srs[b].box) || (S.srs[a].due - S.srs[b].due))[0];
+  },
+  newRound() { this.round = { results: [], used: new Set() }; this.next(); },
+  next() {
+    const r = this.round;
+    if (r.results.length >= ROUND) { r.q = null; return this.render(); }
+    const s = this.pick(r.used); r.used.add(s);
+    r.q = { s, lines: [...IDX.lines[s]], nbrs: [...IDX.nbr[s]], gotLines: [], gotNbrs: [], phase: 'lines', revealed: false };
+    this.render();
+  },
+  render() {
+    const el = $('#tab-quiz');
+    if (!this.round) {
+      const pool = corePool(), m = pool.filter(mastered).length, due = pool.filter(s => S.srs[s] && S.srs[s].due <= Date.now()).length;
+      el.innerHTML = `<div class="qcard"><div class="kicker">Mastered</div><div class="big-stat">${m}<span class="muted" style="font-size:22px"> / ${pool.length}</span></div>
+        <div class="pbar" style="margin:10px 0 6px"><i style="width:${Math.round(100 * m / pool.length)}%"></i></div>
+        <div class="muted">${due ? `${due} due for review` : 'Nothing due. New stations next.'}</div></div>
+        <div class="card"><div style="font-weight:600;margin-bottom:4px">How it works</div><div class="muted">I name a station. You type every line it's on, then every neighbouring station on those lines. ${ROUND} stations a round, about 3 minutes.</div></div>
+        <button class="btn" id="qstart">Start round</button>`;
+      $('#qstart').onclick = () => this.newRound();
+      return this.closeBar();
+    }
+    const r = this.round, q = r.q;
+    const prog = Array.from({ length: ROUND }, (_, i) => `<i class="${i < r.results.length ? (r.results[i] ? 'done' : 'fail') : i === r.results.length ? 'now' : ''}"></i>`).join('');
+    if (!q) {
+      const good = r.results.filter(Boolean).length;
+      el.innerHTML = `<div class="qprog">${prog}</div><div class="qcard"><div class="kicker">Round done</div><div class="big-stat">${good} / ${ROUND}</div>
+        <div class="muted">perfect answers${streak() ? ` · 🔥 ${streak()} day streak` : ''}</div>
+        <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="qhome">Done</button><button class="btn" id="qagain">Another round</button></div></div>`;
+      $('#qhome').onclick = () => { this.round = null; this.render(); };
+      $('#qagain').onclick = () => this.newRound();
+      return this.closeBar();
+    }
+    const lineChips = q.gotLines.map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
+      + (q.revealed ? q.lines.filter(l => !q.gotLines.includes(l)).map(l => `<span class="chip missed"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('') : '');
+    const nbrChips = q.gotNbrs.map(n => `<span class="chip">${esc(n)}</span>`).join('')
+      + (q.revealed ? q.nbrs.filter(n => !q.gotNbrs.includes(n)).map(n => `<span class="chip missed">${esc(n)}</span>`).join('') : '');
+    const st = NET.stations[q.s];
+    let result = '';
+    if (q.revealed) {
+      const perfect = q.gotLines.length === q.lines.length && q.gotNbrs.length === q.nbrs.length;
+      result = `<div class="result ${perfect ? 'good' : 'bad'}">${perfect ? 'Perfect' : `${q.gotLines.length + q.gotNbrs.length} of ${q.lines.length + q.nbrs.length}. Missed ones are dashed.`}</div>`;
+    }
+    el.innerHTML = `<div class="qprog">${prog}</div>
+      <div class="qcard"><div class="kicker">Zone ${esc(st.zone)}</div><div class="station">${esc(q.s)}</div>
+        <div class="group ${q.phase === 'lines' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>Lines</span><span>${q.gotLines.length} / ${q.lines.length}</span></div><div class="chips">${lineChips || '<span class="chip ph">?</span>'}</div></div>
+        <div class="group ${q.phase === 'nbrs' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>Neighbours</span><span>${q.gotNbrs.length} / ${q.nbrs.length}</span></div><div class="chips">${nbrChips || '<span class="chip ph">?</span>'}</div></div>
+        ${result}</div>
+      ${q.revealed ? `<button class="btn" id="qnext">${r.results.length >= ROUND ? 'See score' : 'Next station'}</button>` : ''}
+      <div style="height:130px"></div>`;
+    if (q.revealed) { this.closeBar(); $('#qnext').onclick = () => this.next(); $('#qnext').focus(); return; }
+    this.openBar();
+  },
+  openBar() {
+    const q = this.round.q;
+    let bar = $('#quizBar');
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'quizBar'; bar.className = 'answerbar';
+      bar.innerHTML = `<div class="inrow"><input id="qin" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"></div>
+        <div class="tools"><button id="qskip"></button><button id="qgive">Give up</button></div>`;
+      document.body.appendChild(bar);
+      const input = $('#qin');
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') this.submit(input.value, true); });
+      input.addEventListener('input', () => this.submit(input.value, false));
+      $('#qskip').addEventListener('pointerdown', e => { e.preventDefault(); this.skipPhase(); });
+      $('#qgive').addEventListener('pointerdown', e => { e.preventDefault(); this.finish(); });
+    }
+    $('#qin').placeholder = q.phase === 'lines' ? 'Type a line, e.g. Central' : 'Type a neighbouring station';
+    $('#qskip').textContent = q.phase === 'lines' ? 'Next: neighbours' : 'Done';
+    if (document.activeElement?.id !== 'qin') $('#qin').focus({ preventScroll: true });
+  },
+  closeBar() { $('#quizBar')?.remove(); document.body.classList.remove('kbd-open'); },
+  submit(text, enter) {
+    const q = this.round.q, input = $('#qin');
+    if (q.phase === 'lines') {
+      if (enter && /^overground$/i.test(text.trim())) { toast('Which Overground line? e.g. Mildmay, Windrush'); input.select(); return; }
+      const m = matchLine(text, q.lines.filter(l => !q.gotLines.includes(l)));
+      if (m && (enter || norm(text).length >= Math.min(4, norm(m).length))) {
+        if (!enter && norm(text).length < norm(m).length - 2 && !LINE_ALIAS[norm(text)]) return; // wait for more typing
+        q.gotLines.push(m); input.value = '';
+        if (q.gotLines.length === q.lines.length) q.phase = 'nbrs';
+        return this.render();
+      }
+      if (enter && text.trim()) {
+        const any = matchLine(text, NET.lines.map(l => l.name));
+        toast(any ? (q.gotLines.includes(any) ? 'Already got that one' : `Not on the ${any} line`) : 'Unknown line');
+        shake($('#quizBar')); input.select();
+      }
+    } else {
+      const left = q.nbrs.filter(n => !q.gotNbrs.includes(n));
+      const m = matchStation(text, left);
+      if (m && (enter || norm(text).length >= norm(base(m)).length - 1)) {
+        q.gotNbrs.push(m); input.value = '';
+        if (q.gotNbrs.length === q.nbrs.length) return this.finish();
+        return this.render();
+      }
+      if (enter && text.trim()) {
+        const any = matchStation(text, Object.keys(NET.stations));
+        toast(any ? (q.gotNbrs.includes(any) ? 'Already got that one' : `${base(any)} isn't a neighbour`) : 'Not a station I know');
+        shake($('#quizBar')); input.select();
+      }
+    }
+  },
+  skipPhase() { const q = this.round.q; if (q.phase === 'lines') { q.phase = 'nbrs'; this.render(); } else this.finish(); },
+  finish() {
+    const r = this.round, q = r.q; if (q.revealed) return;
+    q.revealed = true;
+    const ok = q.gotLines.length === q.lines.length && q.gotNbrs.length === q.nbrs.length;
+    r.results.push(ok); review(q.s, ok);
+    this.render();
+  },
+};
+
+/* ---------- MAP ---------- */
+const MapTab = {
+  dirty: true, vb: null, sel: null, peek: false,
+  layout() {
+    // Geographic positions, magnified towards the centre so zone 1 has room (fisheye).
+    const lat0 = 51.512, lon0 = -0.115, k = Math.cos(lat0 * Math.PI / 180);
+    const raw = {}; let R = 0;
+    for (const [n, s] of Object.entries(NET.stations)) { const x = (s.lon - lon0) * k, y = -(s.lat - lat0); raw[n] = [x, y]; R = Math.max(R, Math.hypot(x, y)); }
+    const P = {};
+    for (const [n, [x, y]] of Object.entries(raw)) { const d = Math.hypot(x, y) || 1e-9, f = Math.pow(d / R, 0.55) * R / d; P[n] = [x * f, y * f]; }
+    const xs = Object.values(P).map(p => p[0]), ys = Object.values(P).map(p => p[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const sc = 1000 / Math.max(maxX - minX, maxY - minY);
+    for (const n in P) P[n] = [(P[n][0] - minX) * sc + 40, (P[n][1] - minY) * sc + 40];
+    this.P = P; this.W = (maxX - minX) * sc + 80; this.H = (maxY - minY) * sc + 80;
+  },
+  build() {
+    if (!this.P) this.layout();
+    const P = this.P, lines = visibleLines(), W = 3.2;
+    const edges = new Map();
+    for (const l of lines) for (const seg of l.segments) for (let i = 0; i < seg.length - 1; i++) {
+      const k = [seg[i], seg[i + 1]].sort().join('|'); if (!edges.has(k)) edges.set(k, []);
+      if (!edges.get(k).includes(l.name)) edges.get(k).push(l.name);
+    }
+    let paths = '';
+    for (const [k, ls] of edges) {
+      const [a, b] = k.split('|'), [x1, y1] = P[a], [x2, y2] = P[b];
+      const len = Math.hypot(x2 - x1, y2 - y1) || 1, nx = -(y2 - y1) / len, ny = (x2 - x1) / len;
+      ls.forEach((ln, i) => { const o = (i - (ls.length - 1) / 2) * W;
+        paths += `<line x1="${(x1 + nx * o).toFixed(1)}" y1="${(y1 + ny * o).toFixed(1)}" x2="${(x2 + nx * o).toFixed(1)}" y2="${(y2 + ny * o).toFixed(1)}" stroke="${colour(ln)}" stroke-width="${W}" stroke-linecap="round"/>`; });
+    }
+    let dotsSvg = '', labels = '';
+    for (const n of Object.keys(IDX.lines)) {
+      const [x, y] = P[n], st = NET.stations[n], named = S.mapNamed[n];
+      const inter = IDX.lines[n].size > 1, r = inter ? 4.2 : 3;
+      dotsSvg += `<g class="st" data-s="${esc(n)}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="transparent"/><circle class="ring ${!st.core ? 'out' : named ? 'named' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/></g>`;
+      if (!st.core || named || this.peek) labels += `<text class="lbl ${!named && st.core ? 'peek' : ''}" x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}">${esc(base(n))}</text>`;
+    }
+    return `<g>${paths}</g><g>${dotsSvg}</g><g>${labels}</g>`;
+  },
+  render() {
+    const el = $('#tab-map');
+    const pool = Object.keys(IDX.lines).filter(s => NET.stations[s].core), named = pool.filter(s => S.mapNamed[s]).length;
+    if (!el.firstChild || this.dirty) {
+      if (!this.vb) { this.layout(); const cx = this.W / 2, cy = this.H / 2; this.vb = { x: cx - 220, y: cy - 300, w: 440, h: 600 }; }
+      el.innerHTML = `<div class="mapwrap"><svg id="msvg" xmlns="http://www.w3.org/2000/svg">${this.build()}</svg></div>
+        <div class="maphud"><span class="pill" id="mcount"></span><span class="hud-grow"></span><button class="pill btnp" id="mpeek"></button><button class="pill btnp" id="mreset">Reset</button></div>`;
+      this.dirty = false; this.bind();
+    }
+    $('#mcount').textContent = `${named} / ${pool.length} named`;
+    $('#mpeek').textContent = this.peek ? 'Hide names' : 'Peek';
+    this.applyVB();
+  },
+  applyVB() {
+    const svg = $('#msvg'); if (!svg) return;
+    const r = svg.getBoundingClientRect(), v = this.vb;
+    // keep aspect ratio of the screen
+    if (r.width && r.height) { const asp = r.width / r.height; const cx = v.x + v.w / 2, cy = v.y + v.h / 2; v.h = v.w / asp; v.y = cy - v.h / 2; v.x = cx - v.w / 2; }
+    svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+  },
+  bind() {
+    const svg = $('#msvg'), pts = new Map(); let start = null, moved = false;
+    const toSvg = (cx, cy) => { const r = svg.getBoundingClientRect(); return [this.vb.x + (cx - r.left) / r.width * this.vb.w, this.vb.y + (cy - r.top) / r.height * this.vb.h]; };
+    const zoom = (f, cx, cy) => {
+      const v = this.vb, nw = Math.min(Math.max(v.w * f, 120), this.W * 1.3); f = nw / v.w;
+      const [px, py] = toSvg(cx, cy); v.x = px - (px - v.x) * f; v.y = py - (py - v.y) * f; v.w *= f; v.h *= f; this.applyVB();
+    };
+    svg.addEventListener('pointerdown', e => {
+      svg.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) { start = { x: e.clientX, y: e.clientY, t: Date.now(), target: e.target.closest('.st') }; moved = false; }
+    });
+    svg.addEventListener('pointermove', e => {
+      if (!pts.has(e.pointerId)) return;
+      const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+      const r = svg.getBoundingClientRect();
+      if (pts.size === 1) {
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) moved = true;
+        if (moved) { this.vb.x -= (e.clientX - prev[0]) / r.width * this.vb.w; this.vb.y -= (e.clientY - prev[1]) / r.height * this.vb.h; this.applyVB(); }
+      } else if (pts.size === 2) {
+        moved = true;
+        const [a, b] = [...pts.values()], other = a === pts.get(e.pointerId) ? b : a;
+        const dPrev = Math.hypot(prev[0] - other[0], prev[1] - other[1]), dNow = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
+        if (dPrev > 0) zoom(dPrev / dNow, (e.clientX + other[0]) / 2, (e.clientY + other[1]) / 2);
+      }
+    });
+    const up = e => {
+      pts.delete(e.pointerId);
+      if (pts.size === 0 && start && !moved && start.target) this.ask(start.target.dataset.s);
+      if (pts.size === 0) start = null;
+    };
+    svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
+    svg.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.002), e.clientX, e.clientY); }, { passive: false });
+    $('#mpeek').onclick = () => { this.peek = !this.peek; this.dirty = true; this.render(); };
+    $('#mreset').onclick = () => { if (confirm('Clear all the names you have filled in on the map?')) { S.mapNamed = {}; save(); this.dirty = true; this.render(); } };
+    window.addEventListener('resize', () => this.applyVB());
+  },
+  select(n) {
+    document.querySelectorAll('#msvg .ring.sel').forEach(c => c.classList.remove('sel'));
+    this.sel = n; if (!n) return;
+    const g = [...document.querySelectorAll('#msvg .st')].find(g => g.dataset.s === n); g?.querySelector('.ring').classList.add('sel');
+  },
+  ask(n) {
+    const st = NET.stations[n];
+    if (!st.core) { toast(`${base(n)} is outside zone 2`); return; }
+    if (S.mapNamed[n]) { toast(`${n} · ${[...IDX.lines[n]].join(', ')}`); return; }
+    this.select(n);
+    const chips = [...IDX.lines[n]].map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('');
+    openSheet(`<h3>Which station is this?</h3><div class="muted small">Zone ${esc(st.zone)} · lines:</div><div class="chips" style="margin-top:6px">${chips}</div>
+      <div class="inrow"><input id="min" placeholder="Station name" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"></div>
+      <div class="btnrow"><button class="btn ghost" id="mshow">Show me</button><button class="btn" id="mok">Check</button></div>`);
+    const input = $('#min'); setTimeout(() => input.focus({ preventScroll: true }), 50);
+    const check = () => {
+      if (matchStation(input.value, [n])) { S.mapNamed[n] = 1; save(); review(n, true); closeSheet(); this.dirty = true; this.render(); toast(`✓ ${n}`); }
+      else { shake($('#sheet')); input.select(); }
+    };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+    $('#mok').onclick = check;
+    $('#mshow').onclick = () => { review(n, false); toast(n); input.value = n; input.focus(); };
+  },
+};
+
+/* ---------- boot ---------- */
+renderOg(); renderStreak(); showTab('learn');
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+window.__tt = { S, IDX: () => IDX, matchStation, matchLine, Quiz, Learn, MapTab };
+})();
