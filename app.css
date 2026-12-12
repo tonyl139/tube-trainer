@@ -25,6 +25,8 @@ input { font: inherit; font-size: 17px; color: var(--text); }
 .streak { font-size: 15px; font-weight: 600; color: var(--text2); font-variant-numeric: tabular-nums; }
 .chip-toggle { font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 12px; border-radius: 999px; background: var(--card);
   color: var(--text2); border: 1px solid var(--sep); transition: transform 120ms var(--ease-out), background 120ms; }
+.chip-toggle { position: relative; }
+.chip-toggle::after { content: ''; position: absolute; inset: -4px -2px; } /* 44px tap area */
 .chip-toggle[aria-pressed="true"] { background: #fa7b16; color: #fff; border-color: transparent; }
 .chip-toggle:active, .btn:active, .row:active, .tabbtn:active { transform: scale(.97); }
 
@@ -187,6 +189,10 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
   transition: transform 300ms var(--ease-out); z-index: 50; max-width: 90vw; text-align: center; }
 .toast:not(.show) { transition-duration: 200ms; }
 .toast.show { transform: translate(-50%, 0); }
+.toast.has-action { display: flex; align-items: center; gap: 14px; padding: 4px 6px 4px 18px; white-space: nowrap; }
+.toast button { color: var(--tint); font: inherit; font-weight: 700; min-height: 44px; padding: 0 12px; border-radius: 999px; }
+@media (prefers-color-scheme: light) { .toast button { color: #4da3ff; } }
+.toast button:active { opacity: .5; }
 
 @media (hover: hover) and (pointer: fine) {
   .row:hover { background: var(--card2); }
@@ -217,7 +223,7 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
 .seg-ctl button:active { transform: scale(.97); }
 
 /* Quiz line picker */
-.chip.pick { background: transparent; border: 1.5px solid var(--sep); color: var(--text); animation: none; min-height: 38px; font-size: 14px; padding: 6px 11px;
+.chip.pick { background: transparent; border: 1.5px solid var(--sep); color: var(--text); animation: none; min-height: 44px; font-size: 14px; padding: 6px 12px;
   transition: transform 100ms var(--ease-out), background 120ms, border-color 120ms; }
 .chip.pick:active { transform: scale(.95); }
 .chip.pick.on { background: var(--lc); border-color: var(--lc); color: var(--fg); }
