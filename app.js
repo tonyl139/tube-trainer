@@ -7,7 +7,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 /* ---------- storage ---------- */
 const KEY = 'tubetrainer.v1';
-const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {}, rev: {}, branch: {}, qm: null }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const S = Object.assign({ og: false, srs: {}, days: [], mapNamed: {}, lineBest: {}, rev: {}, branch: {}, qm: null, learnt: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 function markPractice() { const t = today(); if (!S.days.includes(t)) { S.days.push(t); S.days = S.days.slice(-400); save(); renderStreak(); } }
@@ -253,10 +253,11 @@ const Learn = {
     if (!el) { el = document.createElement('div'); el.id = 'lcontent'; $('#tab-learn').append(el); }
     if (!this.view) {
       const rows = visibleLines().map(l => {
-        const core = lineCore(l), m = core.filter(mastered).length, pct = core.length ? Math.round(100 * m / core.length) : 0;
+        const core = lineCore(l), nb = l.segments.length, d = learntCount(l.name);
+        const status = d >= nb ? 'Learnt ✓' : nb > 1 ? `${d} of ${nb} branches learnt` : 'Not learnt yet';
         return `<button class="row" data-line="${esc(l.name)}"><span class="swatch" style="background:${colour(l.name)}"></span>
-          <span class="grow"><div class="name">${esc(l.name)}</div><div class="sub">${core.length} stations · ${pct}% mastered</div>
-          ${pbar('row:' + l.name, pct / 100)}</span><span class="chev">›</span></button>`;
+          <span class="grow"><div class="name">${esc(l.name)}</div><div class="sub">${core.length} stations · ${status}</div>
+          ${pbar('row:' + l.name, d / nb)}</span><span class="chev">›</span></button>`;
       }).join('');
       // One obvious next step: carry on with the last line, or start with the first one.
       const lines = visibleLines(), next = lines.find(l => l.name === S.lastLine) || lines[0];
@@ -350,7 +351,17 @@ const Learn = {
     };
     if (done) {
       this.closeBar();
-      S.lineBest[l.name] = Math.max(S.lineBest[l.name] || 0, pct); save();
+      S.lineBest[l.name] = Math.max(S.lineBest[l.name] || 0, pct);
+      // A branch is learnt when every station was right first time (either direction). All branches = line learnt.
+      if (pct === 100) {
+        const had = learntCount(l.name), list = S.learnt[l.name] ||= [];
+        if (!list.includes(l.bi)) list.push(l.bi);
+        if (had < l.branches && learntCount(l.name) >= l.branches) {
+          const n = visibleLines().filter(x => learntCount(x.name) >= x.segments.length).length;
+          celebrate([l.name], { title: `${l.name} learnt`, sub: `Every station in order, right first time`, count: `${n} of ${visibleLines().length} lines learnt` });
+        }
+      }
+      save();
       $('#lflip').onclick = () => { S.rev[l.name] = !S.rev[l.name]; save(); this.startTest(this.current(l.name)); };
       $('#lagain').onclick = () => {
         if (l.branches > 1) { S.branch[l.name] = (l.bi + 1) % l.branches; save(); }
@@ -713,23 +724,26 @@ const MapTab = {
 // A line is complete on the map when every one of its zone 1-2 stations is named. A station is one
 // dot however many lines it is on, so naming Bank counts for every line through Bank.
 function mapDoneLines() { return visibleLines().filter(l => lineCore(l).every(isNamed)).map(l => l.name); }
-function celebrate(names) {
+const learntCount = name => (S.learnt[name] || []).length;
+function celebrate(names, text = {}) {
   document.querySelector('.celebrate')?.remove();
-  const c = colour(names[0]), done = mapDoneLines().length, total = visibleLines().length;
-  const title = names.length === 1 ? `${esc(names[0])} complete` : `${names.length} lines complete`;
-  const sub = names.length === 1 ? `Every station named: ${lineCore(lineOf(names[0])).length} of ${lineCore(lineOf(names[0])).length}` : names.map(esc).join(' · ');
+  const c = colour(names[0]);
+  const title = esc(text.title || (names.length === 1 ? `${names[0]} complete` : `${names.length} lines complete`));
+  const sub = esc(text.sub || (names.length === 1 ? `Every station named: ${lineCore(lineOf(names[0])).length} of ${lineCore(lineOf(names[0])).length}` : names.join(' · ')));
+  const count = esc(text.count || `${mapDoneLines().length} of ${visibleLines().length} lines done on the map`);
   const dots = REDUCED.matches ? '' : Array.from({ length: 18 }, (_, i) => {
     const a = i / 18 * Math.PI * 2, d = 120 + (i % 3) * 40;
     return `<i style="--x:${Math.round(Math.cos(a) * d)}px;--y:${Math.round(Math.sin(a) * d)}px;background:${colour(names[i % names.length])};animation-delay:${(i % 3) * 30}ms"></i>`;
   }).join('');
   const el = document.createElement('div');
-  el.className = 'celebrate'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', title.replace(/<[^>]+>/g, ''));
+  el.className = 'celebrate'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); 
   el.style.setProperty('--lc', c); el.style.setProperty('--fg', fg(c));
   el.innerHTML = `<div class="cel-burst">${dots}</div>
     <svg class="cel-check" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="28"/><path d="M17 29l7 7 15-15"/></svg>
     <div class="cel-title">${title}</div><div class="cel-sub">${sub}</div>
-    <div class="cel-count">${done} of ${total} lines done on the map</div>
+    <div class="cel-count">${count}</div>
     <button class="btn cel-btn">Keep going</button>`;
+  el.setAttribute('aria-label', el.querySelector('.cel-title').textContent);
   document.body.append(el);
   requestAnimationFrame(() => el.classList.add('in'));
   // Ignore taps/keys in the first 400ms: the Enter that named the station would otherwise close it at once.
