@@ -694,7 +694,12 @@ const MapTab = {
       <div class="btnrow"><button class="btn ghost" id="mshow">Show me</button><button class="btn" id="mok">Check</button></div>`);
     const input = $('#min'); setTimeout(() => input.focus({ preventScroll: true }), 50);
     const check = () => {
-      if (matchStation(input.value, [n])) { S.mapNamed[base(n)] = 1; save(); review(n, true); closeSheet(); this.dirty = true; this.render(); toast(`✓ ${base(n)}`); }
+      if (matchStation(input.value, [n])) {
+        const before = mapDoneLines();
+        S.mapNamed[base(n)] = 1; save(); review(n, true); closeSheet(); this.dirty = true; this.render();
+        const fresh = mapDoneLines().filter(l => !before.includes(l));
+        if (fresh.length) celebrate(fresh); else toast(`✓ ${base(n)}`);
+      }
       else { shake($('#sheet')); input.select(); }
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
@@ -703,6 +708,36 @@ const MapTab = {
   },
 };
 
+
+/* ---------- map: line complete celebration ---------- */
+// A line is complete on the map when every one of its zone 1-2 stations is named. A station is one
+// dot however many lines it is on, so naming Bank counts for every line through Bank.
+function mapDoneLines() { return visibleLines().filter(l => lineCore(l).every(isNamed)).map(l => l.name); }
+function celebrate(names) {
+  document.querySelector('.celebrate')?.remove();
+  const c = colour(names[0]), done = mapDoneLines().length, total = visibleLines().length;
+  const title = names.length === 1 ? `${esc(names[0])} complete` : `${names.length} lines complete`;
+  const sub = names.length === 1 ? `Every station named: ${lineCore(lineOf(names[0])).length} of ${lineCore(lineOf(names[0])).length}` : names.map(esc).join(' · ');
+  const dots = REDUCED.matches ? '' : Array.from({ length: 18 }, (_, i) => {
+    const a = i / 18 * Math.PI * 2, d = 120 + (i % 3) * 40;
+    return `<i style="--x:${Math.round(Math.cos(a) * d)}px;--y:${Math.round(Math.sin(a) * d)}px;background:${colour(names[i % names.length])};animation-delay:${(i % 3) * 30}ms"></i>`;
+  }).join('');
+  const el = document.createElement('div');
+  el.className = 'celebrate'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', title.replace(/<[^>]+>/g, ''));
+  el.style.setProperty('--lc', c); el.style.setProperty('--fg', fg(c));
+  el.innerHTML = `<div class="cel-burst">${dots}</div>
+    <svg class="cel-check" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="28"/><path d="M17 29l7 7 15-15"/></svg>
+    <div class="cel-title">${title}</div><div class="cel-sub">${sub}</div>
+    <div class="cel-count">${done} of ${total} lines done on the map</div>
+    <button class="btn cel-btn">Keep going</button>`;
+  document.body.append(el);
+  requestAnimationFrame(() => el.classList.add('in'));
+  // Ignore taps/keys in the first 400ms: the Enter that named the station would otherwise close it at once.
+  const opened = performance.now();
+  const close = () => { if (performance.now() - opened < 400) return; el.classList.remove('in'); el.classList.add('out'); setTimeout(() => el.remove(), 200); };
+  el.addEventListener('click', close);
+  el.querySelector('.cel-btn').focus({ preventScroll: true });
+}
 
 /* ---------- resume after iPhone closes the app ---------- */
 // Home-screen apps get killed in the background. Keep the open test or round and the tab, and put the
