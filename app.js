@@ -129,9 +129,10 @@ function showTab(name) {
 }
 document.querySelectorAll('.tabbtn').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 const CHECK = '<svg class="done-check" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="28"/><path d="M17 29l7 7 15-15"/></svg>';
+const FLAME = '<svg class="flame" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.3 1.2c.4 2.2-.6 3.4-1.7 4.6C5.4 7.1 4 8.5 4 10.6A4 4 0 0 0 8 14.8a4 4 0 0 0 4-4.2c0-1.7-.8-3-1.6-3.8.1 1.2-.4 2-1.1 2.3.4-2.6-.2-5.9-1-7.9z" fill="currentColor"/></svg>';
 let shownStreak = null;
 function renderStreak() {
-  const n = streak(), el = $('#streak'); el.textContent = n ? `🔥 ${n}` : '';
+  const n = streak(), el = $('#streak'); el.innerHTML = n ? `${FLAME}${n}` : ''; el.setAttribute('aria-label', n ? `${n} day streak` : '');
   if (shownStreak !== null && n > shownStreak) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
   shownStreak = n;
 }
@@ -373,11 +374,11 @@ const Learn = {
     if (!bar) {
       bar = document.createElement('div'); bar.id = 'learnBar'; bar.className = 'answerbar inline sticky';
       bar.innerHTML = `<div class="inrow"><input id="lin" placeholder="Type the next station" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"></div>
-        <div class="tools"><button id="lhint">Hint</button><button id="lreveal">Show me</button></div>`;
+        <div class="tools"><button id="lhint">Hint</button><span id="lmsg" class="qmsg" role="status"></span><button id="lreveal">Show me</button></div>`;
       $('#tab-learn').insertBefore(bar, $('#lcontent'));
       const input = $('#lin');
       input.addEventListener('keydown', e => { if (e.key === 'Enter') this.submit(input.value); });
-      input.addEventListener('input', () => { if (autoAccept(input.value, [this.view.queue[this.view.pos].s])) this.submit(input.value); });
+      input.addEventListener('input', () => { $('#lmsg').textContent = ''; if (autoAccept(input.value, [this.view.queue[this.view.pos].s])) this.submit(input.value); });
       $('#lhint').addEventListener('pointerdown', e => { e.preventDefault(); const v = this.view; v.hint = Math.min((v.hint || 0) + 2, v.queue[v.pos].s.length); v.used = true; this.render(); });
       $('#lreveal').addEventListener('pointerdown', e => { e.preventDefault(); this.advance(false); });
     }
@@ -387,7 +388,7 @@ const Learn = {
   submit(text) {
     const v = this.view, cur = v.queue[v.pos];
     if (matchStation(text, [cur.s])) this.advance(!v.used && !v.wrong);
-    else if (text.trim()) { v.wrong = true; shake($('#learnBar')); $('#lin').select(); }
+    else if (text.trim()) { v.wrong = true; $('#lmsg').textContent = 'Not this one. Try again, or tap Hint'; shake($('#learnBar')); $('#lin').select(); }
   },
   advance(ok) {
     const v = this.view, cur = v.queue[v.pos];
@@ -446,7 +447,7 @@ const Quiz = {
     if (!q) {
       const good = r.results.filter(Boolean).length;
       el.innerHTML = `<div class="qprog">${prog}</div><div class="qcard">${good >= ROUND * 0.8 ? CHECK : ''}<div class="kicker">Round done</div><div class="big-stat">${good} / ${ROUND}</div>
-        <div class="muted">perfect answers${r.gained ? ` · +${r.gained} mastered` : ''}${streak() ? ` · 🔥 ${streak()} day streak` : ''}</div>
+        <div class="muted">perfect answers${r.gained ? ` · +${r.gained} mastered` : ''}${streak() ? ` · ${streak()} day streak` : ''}</div>
         <div class="btnrow" style="margin-top:16px"><button class="btn secondary" id="qhome">Done</button><button class="btn" id="qagain">Another round</button></div></div>`;
       $('#qhome').onclick = () => { this.round = null; this.render(); };
       $('#qagain').onclick = () => this.newRound();
@@ -454,7 +455,9 @@ const Quiz = {
     }
     // Lines: tap to pick (no typing). After "Check": right ones solid, wrong ones struck out, missed ones dashed.
     const lineChips = q.phase === 'lines' && !q.revealed
-      ? visibleLines().map(l => `<button class="chip pick ${q.picked.includes(l.name) ? 'on' : ''}" data-l="${esc(l.name)}" style="--lc:${colour(l.name)};--fg:${fg(colour(l.name))}" aria-pressed="${q.picked.includes(l.name)}"><i style="background:${colour(l.name)}"></i>${esc(l.name)}</button>`).join('')
+      ? [['Underground', l => !l.overground && !['Elizabeth', 'DLR'].includes(l.name)], ['Elizabeth and DLR', l => ['Elizabeth', 'DLR'].includes(l.name)], ['Overground', l => l.overground]]
+          .map(([label, test]) => [label, visibleLines().filter(test)]).filter(([, ls]) => ls.length)
+          .map(([label, ls]) => `<div class="chipgroup"><div class="chiplabel">${label}</div>${ls.map(l => `<button class="chip pick ${q.picked.includes(l.name) ? 'on' : ''}" data-l="${esc(l.name)}" style="--lc:${colour(l.name)};--fg:${fg(colour(l.name))}" aria-pressed="${q.picked.includes(l.name)}"><i style="background:${colour(l.name)}"></i>${esc(l.name)}</button>`).join('')}</div>`).join('')
       : q.gotLines.map(l => `<span class="chip"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
         + q.wrongLines.map(l => `<span class="chip wrong"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('')
         + q.lines.filter(l => !q.gotLines.includes(l)).map(l => `<span class="chip missed"><i style="background:${colour(l)}"></i>${esc(l)}</span>`).join('');
@@ -668,7 +671,11 @@ const MapTab = {
     svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
     svg.addEventListener('wheel', e => { e.preventDefault(); stop(); zoom(Math.exp(e.deltaY * 0.002), e.clientX, e.clientY); }, { passive: false });
     $('#mpeek').onclick = () => { this.peek = !this.peek; this.dirty = true; this.render(); };
-    $('#mreset').onclick = () => { if (confirm('Clear all the names you have filled in on the map?')) { S.mapNamed = {}; save(); this.dirty = true; this.render(); } };
+    $('#mreset').onclick = () => {
+      const prev = S.mapNamed; if (!Object.keys(prev).length) return;
+      S.mapNamed = {}; save(); this.dirty = true; this.render();
+      toast('Map cleared', { label: 'Undo', run: () => { S.mapNamed = prev; save(); this.dirty = true; this.render(); } });
+    };
     window.addEventListener('resize', () => this.applyVB());
   },
   select(n) {

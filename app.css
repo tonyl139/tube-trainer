@@ -145,7 +145,7 @@ body.kbd-open:has(#quizBar) .group { margin-top: 10px; }
 .chip i { width: 10px; height: 10px; border-radius: 50%; }
 .chip.missed { background: transparent; border: 1.5px dashed var(--bad); color: var(--bad); animation: none; }
 .chip.ph { background: transparent; border: 1.5px dashed var(--sep); color: var(--text2); animation: none; min-width: 44px; justify-content: center; }
-.streak.bump { display: inline-block; animation: bump 220ms var(--ease-out); }
+.streak.bump { animation: bump 220ms var(--ease-out); }
 @keyframes bump { 50% { transform: scale(1.16); } }
 .done-check { width: 56px; height: 56px; margin: 0 auto 8px; display: block; }
 .done-check circle { fill: var(--good); animation: pop 260ms var(--ease-out); }
@@ -267,3 +267,14 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
 .btn.continue .ct { font-size: 17px; font-weight: 600; }
 .btn.continue .cs { font-size: 13px; font-weight: 500; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn.continue .chev { color: inherit; opacity: .8; font-size: 22px; }
+
+/* Quiz line picker: chunked into labelled groups (Miller, Hick) */
+.chipgroup { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.chipgroup + .chipgroup { margin-top: 8px; }
+.chiplabel { width: 100%; font-size: 12px; font-weight: 600; color: var(--text2); margin: 2px 0 0; }
+/* Map pills: 44pt tap area without a bigger pill */
+.pill.btnp { position: relative; }
+.pill.btnp::after { content: ''; position: absolute; inset: -2px -3px; }
+/* Streak flame */
+.streak { display: inline-flex; align-items: center; gap: 3px; color: #ff9500; }
+.streak .flame { width: 15px; height: 15px; }
