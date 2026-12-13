@@ -190,6 +190,16 @@ function onViewport() {
   const vv = window.visualViewport; if (!vv) return;
   const kb = Math.round(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
   if (kb !== onViewport.kb) { onViewport.kb = kb; document.documentElement.style.setProperty('--kb', kb + 'px'); }
+  // Place the answer bar from what is actually visible (top + height of the visual viewport), never from
+  // window.innerHeight: after the keyboard closes and reopens, iOS can report innerHeight differently,
+  // which put the bar behind the keyboard.
+  const bar = document.querySelector('.answerbar'), root = document.documentElement.style;
+  const vis = Math.round(vv.offsetTop) + ',' + Math.round(vv.height) + ',' + (bar ? bar.offsetHeight : 0);
+  if (vis !== onViewport.vis) {
+    onViewport.vis = vis;
+    root.setProperty('--vvt', Math.round(vv.offsetTop) + 'px'); root.setProperty('--vvh', Math.round(vv.height) + 'px');
+    if (bar) root.setProperty('--abt', Math.round(vv.offsetTop + vv.height - bar.offsetHeight) + 'px');
+  }
   document.body.classList.toggle('kbd-open', kb > 80 || !!document.activeElement?.matches('.answerbar input'));
 }
 // While typing a quiz answer, keep the question card at the top of the visible area so the station
@@ -197,7 +207,6 @@ function onViewport() {
 function pinCard() {
   const vv = window.visualViewport, tab = $('#tab-quiz'), card = $('#tab-quiz .qcard');
   if (!vv || !card || !document.activeElement?.matches('#qin')) return;
-  if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0); // undo iOS panning the whole page
   onViewport();
   const delta = card.getBoundingClientRect().top - tab.getBoundingClientRect().top - 8;
   if (Math.abs(delta) > 2) tab.scrollTop += delta;
