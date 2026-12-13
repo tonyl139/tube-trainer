@@ -278,3 +278,27 @@ svg .ring.sel { stroke: var(--tint); stroke-width: 3; }
 /* Streak flame */
 .streak { display: inline-flex; align-items: center; gap: 3px; color: #ff9500; }
 .streak .flame { width: 15px; height: 15px; }
+
+/* Map: full-screen celebration when a line is complete. Rare moment, so it earns more motion. */
+.celebrate { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 24px; text-align: center; background: var(--lc); color: var(--fg); opacity: 0; transition: opacity 200ms var(--ease-out); }
+.celebrate.in { opacity: 1; }
+.celebrate.out { opacity: 0; transition-duration: 150ms; }
+.cel-check { width: 96px; height: 96px; margin-bottom: 14px; }
+.cel-check circle { fill: var(--fg); opacity: .18; }
+.cel-check path { fill: none; stroke: var(--fg); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; stroke-dashoffset: 40; }
+.celebrate.in .cel-check { animation: celpop 420ms var(--ease-out); }
+.celebrate.in .cel-check path { animation: draw 260ms 200ms var(--ease-out) forwards; }
+@keyframes celpop { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: none; } }
+.cel-title { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; text-wrap: balance; }
+.cel-sub { font-size: 17px; font-weight: 600; opacity: .85; text-wrap: balance; }
+.cel-count { font-size: 15px; opacity: .75; margin-top: 4px; }
+.cel-btn { margin-top: 28px; min-width: 200px; background: var(--fg); color: var(--lc); border: 0; box-shadow: none; }
+.cel-burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
+.cel-burst i { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; opacity: 0; box-shadow: 0 0 0 2px var(--fg); }
+.celebrate.in .cel-burst i { animation: burst 700ms var(--ease-out) forwards; }
+@keyframes burst { 0% { transform: translate(0, -60px) scale(.4); opacity: 1; } 100% { transform: translate(var(--x), calc(var(--y) - 60px)) scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .celebrate.in .cel-check, .celebrate.in .cel-burst i { animation: none; }
+  .celebrate.in .cel-check path { animation: none; stroke-dashoffset: 0; }
+}
