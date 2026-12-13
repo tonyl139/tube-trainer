@@ -103,6 +103,9 @@ main { flex: 1; position: relative; overflow: hidden; }
   padding: 10px 16px; background: var(--bar); backdrop-filter: blur(20px) saturate(180%); -webkit-backdrop-filter: blur(20px) saturate(180%);
   border-top: .5px solid var(--sep); }
 .answerbar .inrow { display: flex; gap: 8px; }
+/* Quiz: the answer box is part of the page, right under the card. */
+.qmsg { flex: 1; min-width: 0; align-self: center; text-align: center; font-size: 13px; font-weight: 600; color: var(--bad); padding: 0 4px; }
+.answerbar.inline { position: static; padding: 0 2px; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; border: 0; }
 .answerbar input, .sheet input { flex: 1; min-width: 0; height: 46px; border-radius: 12px; border: 1px solid var(--sep);
   background: var(--card); padding: 0 14px; outline: none; }
 .answerbar input:focus, .sheet input:focus { border-color: var(--tint); }
@@ -117,7 +120,7 @@ body.kbd-open:has(#quizBar) .qcard .station { font-size: 26px; margin-top: 2px; 
 body.kbd-open:has(#quizBar) .group { margin-top: 10px; }
 /* While typing, the app frame follows the visible area (iOS may pan the page), and the answer bar sits at its bottom. */
 .kbd-open #app { position: fixed; left: 0; right: 0; top: var(--vvt, 0px); height: var(--vvh, 100dvh); }
-.kbd-open .answerbar { top: var(--abt, auto); bottom: auto; padding-bottom: 10px; }
+.kbd-open .answerbar:not(.inline) { top: var(--abt, auto); bottom: auto; padding-bottom: 10px; }
 .kbd-open .tab { padding-bottom: 160px; }
 .shake { animation: shake 300ms; }
 @keyframes shake { 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }

@@ -417,7 +417,10 @@ const Quiz = {
     this.render();
   },
   render() {
-    const el = $('#tab-quiz');
+    // The card is redrawn into #qcontent; the answer box sits after it in the page (not a bar fixed to
+    // the screen), so redraws never steal its focus and iPhone keeps it above the keyboard by itself.
+    let el = $('#qcontent');
+    if (!el) { el = document.createElement('div'); el.id = 'qcontent'; $('#tab-quiz').prepend(el); }
     if (!this.round) {
       const pool = Object.values(quizGroups()).map(m => m[0]), m = pool.filter(mastered).length, due = pool.filter(s => S.srs[s] && S.srs[s].due <= Date.now()).length;
       el.innerHTML = `<div class="qcard"><div class="kicker">Mastered</div><div class="big-stat">${m}<span class="muted" style="font-size:22px"> / ${pool.length}</span></div>
@@ -460,7 +463,7 @@ const Quiz = {
         ${q.phase === 'lines' && !q.revealed ? `<div class="btnrow" style="margin-top:16px"><button class="btn ghost" id="qgive2">Give up</button><button class="btn" id="qcheck" ${q.picked.length ? '' : 'disabled'}>Check lines</button></div>` : `<div class="group ${q.phase === 'nbrs' && !q.revealed ? 'active' : ''}"><div class="ghead"><span>Neighbours</span><span>${q.gotNbrs.length} / ${q.nbrs.length}</span></div><div class="chips">${nbrChips || '<span class="chip ph">?</span>'}</div></div>`}
         ${result}</div>
       ${q.revealed ? `<button class="btn" id="qnext">${r.results.length >= ROUND ? 'See score' : 'Next station'}</button>` : ''}
-      <div style="height:130px"></div>`;
+      ${q.phase === 'nbrs' && !q.revealed ? '' : '<div style="height:130px"></div>'}`;
     $('#qend').onclick = () => {
       const prev = this.round; this.round = null; this.render();
       toast('Round ended', { label: 'Undo', run: () => { this.round = prev; this.render(); } });
@@ -482,13 +485,13 @@ const Quiz = {
     const q = this.round.q;
     let bar = $('#quizBar');
     if (!bar) {
-      bar = document.createElement('div'); bar.id = 'quizBar'; bar.className = 'answerbar';
+      bar = document.createElement('div'); bar.id = 'quizBar'; bar.className = 'answerbar inline';
       bar.innerHTML = `<div class="inrow"><input id="qin" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"></div>
-        <div class="tools"><button id="qskip"></button><button id="qgive">Give up</button></div>`;
-      document.body.appendChild(bar);
+        <div class="tools"><button id="qskip"></button><span id="qmsg" class="qmsg" role="status"></span><button id="qgive">Give up</button></div>`;
+      $('#tab-quiz').appendChild(bar);
       const input = $('#qin');
       input.addEventListener('keydown', e => { if (e.key === 'Enter') this.submit(input.value, true); });
-      input.addEventListener('input', () => this.submit(input.value, false));
+      input.addEventListener('input', () => { $('#qmsg').textContent = ''; this.submit(input.value, false); });
       $('#qskip').addEventListener('pointerdown', e => { e.preventDefault(); this.skipPhase(); });
       $('#qgive').addEventListener('pointerdown', e => { e.preventDefault(); this.finish(); });
     }
@@ -509,7 +512,8 @@ const Quiz = {
       }
       if (enter && text.trim()) {
         const any = matchStation(text, Object.keys(NET.stations));
-        toast(any ? (q.gotNbrs.includes(any) ? 'Already got that one' : `${base(any)} isn't a neighbour`) : 'Not a station name. Check the spelling');
+        // Shown under the answer box, not as a toast over the station name.
+        $('#qmsg').textContent = any ? (q.gotNbrs.includes(any) ? 'Already got that one' : `${base(any)} isn't a neighbour`) : 'Not a station name. Check the spelling';
         shake($('#quizBar')); input.select();
       }
     }
