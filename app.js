@@ -188,8 +188,8 @@ $('#scrim').addEventListener('click', closeSheet);
 // above it using visualViewport, and hide the tab bar while typing.
 function onViewport() {
   const vv = window.visualViewport; if (!vv) return;
-  const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-  document.documentElement.style.setProperty('--kb', kb + 'px');
+  const kb = Math.round(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+  if (kb !== onViewport.kb) { onViewport.kb = kb; document.documentElement.style.setProperty('--kb', kb + 'px'); }
   document.body.classList.toggle('kbd-open', kb > 80 || !!document.activeElement?.matches('.answerbar input'));
 }
 // While typing a quiz answer, keep the question card at the top of the visible area so the station
@@ -197,7 +197,8 @@ function onViewport() {
 function pinCard() {
   const vv = window.visualViewport, tab = $('#tab-quiz'), card = $('#tab-quiz .qcard');
   if (!vv || !card || !document.activeElement?.matches('#qin')) return;
-  if (window.scrollY || vv.offsetTop) { window.scrollTo(0, 0); onViewport(); } // undo iOS panning the whole page
+  if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0); // undo iOS panning the whole page
+  onViewport();
   const delta = card.getBoundingClientRect().top - tab.getBoundingClientRect().top - 8;
   if (Math.abs(delta) > 2) tab.scrollTop += delta;
 }
@@ -208,6 +209,15 @@ window.visualViewport?.addEventListener('scroll', () => { if (window.visualViewp
 window.visualViewport?.addEventListener('resize', onViewport);
 window.visualViewport?.addEventListener('scroll', onViewport);
 document.addEventListener('focusin', onViewport);
+// iOS doesn't always fire viewport events after it (or we) scroll the page, which left the answer bar
+// placed for an old keyboard position, hidden behind the keyboard. While typing, re-place it every frame.
+let vvLoop = 0;
+function trackViewport() {
+  cancelAnimationFrame(vvLoop);
+  const tick = () => { onViewport(); if (document.activeElement?.matches('.answerbar input, .sheet input')) vvLoop = requestAnimationFrame(tick); };
+  tick();
+}
+document.addEventListener('focusin', e => { if (e.target.matches('.answerbar input, .sheet input')) trackViewport(); });
 document.addEventListener('focusin', e => { if (e.target.id === 'qin') schedulePin(); });
 document.addEventListener('focusout', () => setTimeout(onViewport, 50));
 // Tapping the page (not a control) puts the keyboard away, since iPhone keyboards have no hide key.
