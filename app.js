@@ -246,7 +246,10 @@ const dots = st => [...(IDX.lines[st] || [])].map(l => `<i style="background:${c
 const Learn = {
   view: null, // null = list, {line, mode:'study'|'test', ...}
   render() {
-    const el = $('#tab-learn');
+    // Content redraws into #lcontent; during a test the answer box sticks to the top of the tab above it,
+    // so redraws never steal its focus and it can never sit under the iPhone keyboard.
+    let el = $('#lcontent');
+    if (!el) { el = document.createElement('div'); el.id = 'lcontent'; $('#tab-learn').append(el); }
     if (!this.view) {
       const rows = visibleLines().map(l => {
         const core = lineCore(l), m = core.filter(mastered).length, pct = core.length ? Math.round(100 * m / core.length) : 0;
@@ -356,15 +359,22 @@ const Learn = {
     }
     this.openBar(l);
     const curEl = $(`#st-${cur.si}-${cur.i}`);
-    curEl?.scrollIntoView({ block: 'center', behavior: REDUCED.matches ? 'auto' : 'smooth' });
+    // Centre the current stop in the space between the answer box and the bottom of the tab. Scroll only
+    // the tab: scrollIntoView also moved <main>, which pushed the answer box off screen.
+    if (curEl) {
+      const tab = $('#tab-learn'), tr = tab.getBoundingClientRect(), bar = $('#learnBar');
+      const top = bar ? bar.getBoundingClientRect().bottom : tr.top, r = curEl.getBoundingClientRect();
+      document.querySelector('main').scrollTop = 0;
+      tab.scrollTop += (r.top + r.height / 2) - (top + tr.bottom) / 2; // instant: typing cancels smooth scrolls, and this repeats every answer
+    }
   },
   openBar(l) {
     let bar = $('#learnBar');
     if (!bar) {
-      bar = document.createElement('div'); bar.id = 'learnBar'; bar.className = 'answerbar';
+      bar = document.createElement('div'); bar.id = 'learnBar'; bar.className = 'answerbar inline sticky';
       bar.innerHTML = `<div class="inrow"><input id="lin" placeholder="Type the next station" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="go"></div>
         <div class="tools"><button id="lhint">Hint</button><button id="lreveal">Show me</button></div>`;
-      document.body.appendChild(bar);
+      $('#tab-learn').insertBefore(bar, $('#lcontent'));
       const input = $('#lin');
       input.addEventListener('keydown', e => { if (e.key === 'Enter') this.submit(input.value); });
       input.addEventListener('input', () => { if (autoAccept(input.value, [this.view.queue[this.view.pos].s])) this.submit(input.value); });
